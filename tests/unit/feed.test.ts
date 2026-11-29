@@ -20,13 +20,25 @@ test("feed: a well-formed feed passes; a bad one doesn't", () => {
   assert.ok(!isFeed(null));
 });
 
-test("feed: offers a newer Ferrite on this protocol, asks for Console on another, nothing when not newer", () => {
-  assert.deepEqual(newerIn(feed("0.8.6"), "0.8.5", 1), { usable: feed("0.8.6").ferrite });
-  assert.deepEqual(newerIn(feed("0.8.6", 2), "0.8.5", 1), { needsConsole: "0.8.6" });
-  assert.equal(newerIn(feed("0.8.5"), "0.8.5", 1), null);
-  assert.equal(newerIn(feed("0.8.4"), "0.8.5", 1), null);
-  assert.equal(newerIn(null, "0.8.5", 1), null);
-  assert.deepEqual(newerIn(feed("0.8.6"), "", 1), { usable: feed("0.8.6").ferrite }, "no bundled release: the feed's");
+test("feed: offers a newer Ferrite, whatever its protocol; nothing when not newer", () => {
+  assert.deepEqual(newerIn(feed("0.8.6"), "0.8.5", "0.8.6"), { usable: feed("0.8.6").ferrite });
+  // UPD-30.1: the feed's protocol isn't compared (2 from 0.9.9, for the older Consoles' sake)
+  assert.deepEqual(newerIn(feed("0.8.6", 2), "0.8.5", "0.8.6"), { usable: feed("0.8.6", 2).ferrite });
+  assert.equal(newerIn(feed("0.8.5"), "0.8.5", "0.8.5"), null);
+  assert.equal(newerIn(feed("0.8.4"), "0.8.5", "0.8.5"), null);
+  assert.equal(newerIn(null, "0.8.5", "0.8.5"), null);
+  assert.deepEqual(newerIn(feed("0.8.6"), "", "0.8.6"), { usable: feed("0.8.6").ferrite }, "no bundled release: the feed's");
+});
+
+test("feed: a release that came out with a newer Console asks for that Console first (UPD-30.1)", () => {
+  // Discord, Nov 27-28, 2026: Console 0.9.7 installed Ferrite 0.9.8 from the feed, then misread the radio.
+  assert.deepEqual(newerIn(feed("0.9.8"), "0.9.7", "0.9.7"), { needsConsole: "0.9.8", console: "0.9.8" });
+  assert.deepEqual(newerIn(feed("0.9.8"), "", "v0.9.7"), { needsConsole: "0.9.8", console: "0.9.8" }, "Install, no bundled release");
+  // A Ferrite-only release: the feed's Console stays this one's, so it installs.
+  const fwOnly = { ...feed("0.9.9"), console: { version: "0.9.8" } };
+  assert.deepEqual(newerIn(fwOnly, "0.9.8", "0.9.8"), { usable: fwOnly.ferrite });
+  assert.deepEqual(newerIn(feed("0.9.8"), "0.9.7", "0.9.9"), { usable: feed("0.9.8").ferrite }, "a newer Console than the feed's");
+  assert.deepEqual(newerIn(feed("0.9.8"), "0.9.7", "dev"), { usable: feed("0.9.8").ferrite }, "a dev build is never older");
 });
 
 test("feed: a .btf named anywhere in the file name but its end is still not a .ffw (UPD-27)", () => {

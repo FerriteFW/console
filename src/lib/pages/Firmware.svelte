@@ -85,7 +85,7 @@
       <dt>{chosen && firmware.check ? "Chosen file" : "Latest"}</dt>
       <dd data-k="latest">{latest || "none in this copy of Console: choose a file under Advanced"}{!chosen && firmware.bundled?.url ? " (downloaded from ferritefw.dev)" : ""}</dd>
     </dl>
-    {#if firmware.needsConsole}
+    {#if firmware.needsConsole && !consoleFirst}<!-- UPD-30's "Update Console first" says it when it is up -->
       <p class="sub" data-k="needs-console">Ferrite {firmware.needsConsole} is out; it needs a newer Console. <a href={CONSOLE_DOWNLOADS} target="_blank" rel="noopener">Get it</a>.</p>
     {/if}
     {#if needsPowerCycle}

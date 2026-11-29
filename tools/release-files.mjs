@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // A release's files, from tools/desktop-build.sh's target/desktop/ (DEVELOPING.md, "Releases"):
-//   node tools/release-files.mjs --ffw ferrite-0.9.0.ffw [--protocol 1] [--notes ../docs/release-notes | --no-notes]
+//   node tools/release-files.mjs --ffw ferrite-0.9.0.ffw [--protocol 2] [--notes ../docs/release-notes | --no-notes]
 // -> target/desktop/release/: the installers under their release names, the update bundles and their signatures,
 // Tauri's latest.json (Console's own updates, UPD-26: macOS, Apple silicon and Intel, and the Linux AppImage; Windows' portable .exe has none and
 // links to the download) and feed.json (UPD-25, format `ferrite-feed-1`: the latest Ferrite and Console), which goes
@@ -71,7 +71,7 @@ if (ffw) {
   const notes = args.includes("--no-notes") ? undefined : releaseNotes(opt("--notes", join(here, "../docs/release-notes")), m[1]);
   const feed = {
     format: "ferrite-feed-1",
-    ferrite: { version: m[1], protocol: Number(opt("--protocol", "1")), file, url: `${site}/${file}`, sha256: createHash("sha256").update(bytes).digest("hex"), notes },
+    ferrite: { version: m[1], protocol: Number(opt("--protocol", "2")) /* UPD-30.1: 2, so Consoles before 0.9.9 ask for a newer Console */, file, url: `${site}/${file}`, sha256: createHash("sha256").update(bytes).digest("hex"), notes },
     console: { version },
   };
   writeFileSync(join(out, "feed.json"), JSON.stringify(feed, null, 1) + "\n");

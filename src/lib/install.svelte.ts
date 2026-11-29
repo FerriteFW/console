@@ -550,7 +550,7 @@ class Install {
       return;
     }
     if (!("usable" in n)) {
-      this.releaseError = `The latest Ferrite needs Console ${n.needsConsole} or newer. Reload this page, or use a file (Advanced).`;
+      this.releaseError = `Ferrite ${n.needsConsole} needs Console ${n.console} or newer: update Console first (reload this page, or get it from ferritefw.dev).`; // UPD-30.1
       return;
     }
     const r: Release = { version: n.usable.version, file: n.usable.file, sha256: n.usable.sha256 };
