@@ -37,6 +37,7 @@
   import DtmfMemories from "./lib/pages/DtmfMemories.svelte";
   import Satellites from "./lib/pages/Satellites.svelte";
   import Pictures from "./lib/pages/Pictures.svelte";
+  import Pager from "./lib/pages/Pager.svelte";
   import { satellites } from "./lib/satellites.svelte";
   import { lists } from "./lib/lists.svelte";
   import { loadCore, P } from "./lib/core";
@@ -48,7 +49,7 @@
   import { route } from "./lib/route.svelte";
 
   // The sidebar: the jobs first, then More. A section with `tabs` covers several pages, shown as tabs above them
-  // (Radio Settings, APRS, Firmware); its link opens the first.
+  // (Radio Settings, APRS, Decoders, Firmware); its link opens the first.
   type Page = { id: string; name: string; soon?: string };
   type Section = { id: string; name: string; tabs?: Page[] };
   const sections: Section[] = [
@@ -74,6 +75,12 @@
         { id: "aprs-contacts", name: "Contacts" },
         { id: "aprs-settings", name: "Settings" },
       ],
+    },
+    // The radio's decoders, a tab each (ACARS, SAME and DSC to come).
+    {
+      id: "decoders",
+      name: "Decoders",
+      tabs: [{ id: "decoders-pager", name: "Pager" }],
     },
     { id: "satellites", name: "Satellites" },
     { id: "sstv", name: "SSTV" },
@@ -268,6 +275,8 @@
         <Satellites />
       {:else if page === "sstv"}
         <Pictures />
+      {:else if page === "decoders-pager"}
+        <Pager />
       {/if}
     </main>
   </div>

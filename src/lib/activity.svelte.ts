@@ -1,7 +1,7 @@
 // The Event Log's state: the radio's event log (LOG_READ, LINK-42) read whole, newest first, each record dated
 // from its age at the read (the radio's clock may have no date; a time it doesn't know stays unknown, INBOX-6.1);
 // then, from a radio that has them (HELLO caps 128), each new event as it is logged (SUBSCRIBE's mask 8, LINK-57)
-// while the Event Log or the Live View's panel is open. Filters and the CSV are the page's and the core's.
+// while the Event Log, Decoders › Pager or the Live View's panel is open. Filters and the CSV are the page's and the core's.
 import { atOf } from "./aprs.svelte";
 import { logCsv, P, type AprsEvent, type LogRecord } from "./core";
 import { download, stamp } from "./channels.svelte";
@@ -27,7 +27,7 @@ class Activity {
     return !!radio.connectedLink;
   }
 
-  /** A page wants new events as they happen (the Event Log, the Live View's panel): subscribed while any does. */
+  /** A page wants new events as they happen (the Event Log, Decoders › Pager, the Live View's panel): subscribed while any does. */
   use(): () => void {
     if (this.users++ === 0) {
       const stopWant = radio.want("log", 8);
@@ -91,12 +91,13 @@ class Activity {
     }
   }
 
-  /** The rows shown (`rows`, filtered) as a CSV download, dated in local time. */
-  csv(rows: LogRow[]) {
+  /** The rows shown (`rows`, filtered) as a CSV download, dated in local time; `what` ends its name ("pages" from
+   *  Decoders › Pager). */
+  csv(rows: LogRow[], what = "event-log") {
     const times = rows.map((r) => (r.at === null ? "" : new Date(r.at).toLocaleString())); // INBOX-6.1: unknown left blank
     const strip = rows.map(({ at: _at, ...r }) => r);
     const who = (radio.info?.callsign || "radio").replace(/[^A-Za-z0-9-]/g, "");
-    void download(`ferrite-${who}-${stamp()}-event-log.csv`, logCsv(strip, times), "text/csv").catch((e) => console.error("event log CSV:", e));
+    void download(`ferrite-${who}-${stamp()}-${what}.csv`, logCsv(strip, times), "text/csv").catch((e) => console.error(`${what} CSV:`, e));
   }
 }
 
