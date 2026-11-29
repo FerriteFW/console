@@ -35,7 +35,7 @@ import {
 } from "./core";
 import { sleep, type Transport } from "./transport/types";
 import { debugLog } from "./debuglog";
-import { STREAM_RETRY_SKIP, UnlockStrip, answerTimer, streamFate } from "./linkbits";
+import { dataAgain, STREAM_RETRY_SKIP, UnlockStrip, answerTimer, streamFate } from "./linkbits";
 
 /** A message type's name for the debug log ("WRITE_MANY"). */
 const msgName = (ty: number) => Object.entries(P.msg).find(([, v]) => v === ty)?.[0] ?? `0x${ty.toString(16)}`;
@@ -480,8 +480,10 @@ export class Link {
 
   /**
    * LINK-59, LINK-60: one raw data request (`DATA_READ` or `DATA_WRITE`, its payload as the core's plan builds it),
-   * its answer after the status. `busy` (the store still writing, or its queue full) is sent again for up to 20 s; no
-   * answer is sent again twice (an erase or a program done twice leaves the same bytes; a read changes nothing).
+   * its answer after the status. `busy` (the store still writing, or its queue full) and a failed flash write
+   * (`invalid`, "flash: a write failed": LINK-60, kept as a retry since `busy` once covered it) are sent again for up
+   * to 20 s; no answer is sent again twice (an erase or a program done twice leaves the same bytes; a read changes
+   * nothing).
    */
   data(ty: number, payload: Uint8Array, timeoutMs = 5000): Promise<Uint8Array> {
     return this.exclusive(async () => {
@@ -500,11 +502,12 @@ export class Link {
           continue;
         }
         if (a.status === 0) return a.rest;
-        if (a.status === 7 && performance.now() < busyUntil) {
-          await sleep(20);
+        const again = dataAgain(a.status, a.rest);
+        if (again !== null && performance.now() < busyUntil) {
+          await sleep(again);
           continue;
         }
-        if (a.status !== 7) busyUntil = 0;
+        if (again === null) busyUntil = 0;
         throw new RadioError(ty, a.status, a.rest);
       }
     });

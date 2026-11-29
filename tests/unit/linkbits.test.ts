@@ -2,7 +2,7 @@
 // the BT module's `!!!!` (issue #95, item 3).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { STREAM_RETRY_SKIP, UnlockStrip, answerTimer, streamFate } from "../../src/lib/linkbits.ts";
+import { STREAM_RETRY_SKIP, UnlockStrip, WRITE_FAILED, answerTimer, dataAgain, streamFate } from "../../src/lib/linkbits.ts";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -85,4 +85,13 @@ test("UnlockStrip: `!` held at a read's end goes on when it isn't the answer", (
   assert.equal(s(u.take(b("c!"))), "c");
   assert.equal(s(u.disarm()), "!", "given back when the wait ends");
   assert.equal(s(u.take(b("!!!!"))), "!!!!", "disarmed");
+});
+
+test("dataAgain: busy and a failed flash write are sent again; other refusals aren't", () => {
+  const t = (s: string) => new TextEncoder().encode(s);
+  assert.equal(dataAgain(7, t("")), 20);
+  assert.equal(dataAgain(9, t(WRITE_FAILED)), 100);
+  assert.equal(dataAgain(9, t("layout: this firmware stores layout 3")), null);
+  assert.equal(dataAgain(4, t("")), null);
+  assert.equal(dataAgain(0, t("")), null);
 });
