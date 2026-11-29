@@ -28,11 +28,17 @@ export function isFeed(j: unknown): j is Feed {
 
 /**
  * What the feed offers over `than` (the bundled release's version, "" for none): the release to use, a newer one that
- * needs another Console (decision 385: another link protocol), or nothing.
+ * needs a newer Console, or nothing. UPD-30.1 (decision 484): a release needs a newer Console when the feed's Console
+ * is newer than this one (`consoleVersion`; a dev build's "dev" never is). A release comes out with its Console, and an
+ * older Console that installed it misread the radio afterwards (Discord, Nov 27-28, 2026: "Finish the update" on a
+ * radio whose data was whole). A Ferrite-only release keeps the feed's Console version, so it still installs.
+ * The feed's `protocol` is no longer compared: from 0.9.9 the feed says 2, so the Consoles before this one (which
+ * offer a release only on their link protocol, 1) say it needs a newer Console instead of installing it.
  */
-export function newerIn(f: Feed | null, than: string, protocol: number): { usable: Feed["ferrite"] } | { needsConsole: string } | null {
+export function newerIn(f: Feed | null, than: string, consoleVersion: string): { usable: Feed["ferrite"] } | { needsConsole: string; console: string } | null {
   if (!f || (than && !olderThan(than, f.ferrite.version))) return null;
-  return f.ferrite.protocol === protocol ? { usable: f.ferrite } : { needsConsole: f.ferrite.version };
+  if (olderThan(consoleVersion, f.console.version)) return { needsConsole: f.ferrite.version, console: f.console.version };
+  return { usable: f.ferrite };
 }
 
 /**
