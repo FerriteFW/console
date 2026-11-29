@@ -6,6 +6,7 @@
 // this file moves records and lines.
 import { backupFailed } from "./backupError";
 import {
+  extrasFromAcars,
   extrasFromRadio,
   P,
   settingsCodeplugPart,
@@ -59,13 +60,17 @@ export const same = (a: Uint8Array | null, b: Uint8Array | null) => !!a && !!b &
 /** The settings the settings record doesn't carry (Watch, Battery Save), as the radio holds them: its radio record
  * (LINK-66, decision 347). A radio that refuses it gives none: those settings then show as not read. */
 export async function readExtras(link: Link): Promise<Extras> {
-  try {
-    const rec = await link.readRecord(P.what.RADIO, 0);
-    return rec ? extrasFromRadio(rec) : {};
-  } catch (e) {
-    if (e instanceof RadioError) return {};
-    throw e;
-  }
+  const one = async (what: number, of: (rec: Uint8Array) => Extras): Promise<Extras> => {
+    try {
+      const rec = await link.readRecord(what, 0);
+      return rec ? of(rec) : {};
+    } catch (e) {
+      if (e instanceof RadioError) return {};
+      throw e;
+    }
+  };
+  // LINK-74, ACARS-3.2: your own ACARS frequencies, their own record (none from a radio without it)
+  return { ...(await one(P.what.RADIO, extrasFromRadio)), ...(await one(P.what.ACARS_OWN, extrasFromAcars)) };
 }
 
 /** The plan's `set` lines, one at a time over the link: the first refusal, or "". */
