@@ -235,7 +235,7 @@
         </tbody>
       </table>
       <p class="sub small">
-        2 m and 70 cm only (144-148 and 430-440 MHz): the radio uses nothing else. No uplink: receive only. Up to five transmitters. Your satellite's elements
+        With an uplink, 2 m and 70 cm only (144-148 and 430-440 MHz). No uplink: receive only, on any frequency the radio receives (64-630 and 756-1300 MHz; outside 2 m and 70 cm it needs Ferrite 0.9.9 on the radio). Up to five transmitters. Your satellite's elements
         aren't updated from the list: paste a fresh TLE when its data age turns amber.
       </p>
       {#if formError}<p class="problem" role="alert" data-k="custom-error">{formError}</p>{/if}
