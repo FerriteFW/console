@@ -1,4 +1,5 @@
-//! Satellites for satellite mode (manual chapter 28a; SAT-2, SAT-3, SAT-13, SAT-15, SAT-18, SAT-21; LINK-63 – LINK-65):
+//! Satellites for satellite mode (manual chapter 28a; SAT-2, SAT-3, SAT-13, SAT-15, SAT-18, SAT-21, SAT-26;
+//! LINK-63 – LINK-65):
 //! data.ferritefw.dev's `satellites/sats.json` (format `satellites-1`, the data repo's README) into the radio's
 //! records, what the radio holds back into rows, the info record, the clock, and whether a connect should refresh
 //! the radio's satellites by itself.
@@ -10,6 +11,8 @@
 //! - [`refresh`]: SAT-21's rewrite: the radio's own satellites again, by NORAD number and in its order, with the
 //!   file's elements and transponders (one no longer in the file is written back as it was).
 //! - [`sync_due`]: SAT-21's rule.
+//! - [`custom`]: SAT-26: a satellite added in Console from a pasted TLE ([`tle`]: both checksums) and typed
+//!   transmitters (SAT-13's bands).
 
 use ferrite_core::sat::wire::{self, Info, REC_LEN};
 use ferrite_core::sat::{Elements, Kind, Sat, Status, Transponder, F32, TPS, Y2000};
@@ -352,6 +355,217 @@ pub fn refresh(json: &str, held: &[Vec<u8>]) -> Result<Vec<Vec<u8>>, String> {
     Ok(out)
 }
 
+/// A satellite added in Console (SAT-26): a pasted TLE (the name line and lines 1 and 2), an optional name for the
+/// radio, and its transmitters as typed (MHz and Hz as text).
+#[derive(Clone, Debug, Deserialize)]
+pub struct CustomIn {
+    pub tle: String,
+    #[serde(default)]
+    pub short: String,
+    #[serde(default)]
+    pub tps: Vec<CustomTp>,
+}
+
+/// One transmitter of a custom satellite: "FM" or "APRS", the downlink, the uplink ("" receive only), the tone.
+#[derive(Clone, Debug, Deserialize)]
+pub struct CustomTp {
+    #[serde(default)]
+    pub desc: String,
+    #[serde(default)]
+    pub mode: String,
+    #[serde(default)]
+    pub down: String,
+    #[serde(default)]
+    pub up: String,
+    #[serde(default)]
+    pub tone: String,
+}
+
+/// A pasted TLE read: the catalogue number, the name line and the elements.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tle {
+    pub id: u32,
+    pub name: String,
+    pub el: Elements,
+}
+
+/// A TLE line's checksum (column 69): the digits of columns 1-68 added, a minus sign as 1, modulo 10.
+pub fn tle_sum(line: &[u8]) -> u8 {
+    let n = line.len().min(68);
+    (line[..n]
+        .iter()
+        .map(|&c| match c {
+            b'0'..=b'9' => (c - b'0') as u32,
+            b'-' => 1,
+            _ => 0,
+        })
+        .sum::<u32>()
+        % 10) as u8
+}
+
+/// Columns 3-7: the catalogue number, five digits or Alpha-5 (a letter for the first digit, A = 10 to Z = 33 with
+/// I and O skipped: 5-digit numbers ran out in July 2026).
+fn catalogue(f: &[u8]) -> Option<u32> {
+    let f = f.get(2..7)?;
+    let first = match f[0] {
+        b' ' => 0,
+        c @ b'0'..=b'9' => (c - b'0') as u32,
+        c @ b'A'..=b'Z' if c != b'I' && c != b'O' => {
+            let k = (c - b'A') as u32;
+            10 + k - (c > b'I') as u32 - (c > b'O') as u32
+        }
+        _ => return None,
+    };
+    let mut v = first;
+    for &c in &f[1..] {
+        v = v * 10 + if c == b' ' { 0 } else { (c as char).to_digit(10)? };
+    }
+    Some(v)
+}
+
+/// SAT-26: a pasted TLE (three lines: the name, line 1, line 2; a "0 " before the name allowed): both lines whole
+/// (69 columns), both checksums right, the same catalogue number on both, elements the radio can use. The error
+/// says what to fix.
+pub fn tle(text: &str) -> Result<Tle, String> {
+    let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    let (name, l1, l2) = match lines[..] {
+        [n, a, b] => (n, a, b),
+        [a, b] if a.starts_with("1 ") && b.starts_with("2 ") => {
+            return Err("Add the satellite's name as the first line, above the two element lines.".into())
+        }
+        _ => return Err(format!("A TLE is three lines: the name, then lines 1 and 2 (this has {}).", lines.len())),
+    };
+    let name = name.strip_prefix("0 ").unwrap_or(name).trim();
+    if name.starts_with("1 ") || name.is_empty() {
+        return Err("The first line should be the satellite's name.".into());
+    }
+    for (k, l, lead) in [(1, l1, '1'), (2, l2, '2')] {
+        if !l.starts_with(lead) {
+            return Err(format!("Line {k} of the elements should start with {lead}."));
+        }
+        if !l.is_ascii() || l.len() != 69 {
+            return Err(format!("Line {k} is {} characters, not 69: check it was copied whole.", l.chars().count()));
+        }
+        let (sum, given) = (tle_sum(l.as_bytes()), l.as_bytes()[68]);
+        if given.wrapping_sub(b'0') != sum {
+            return Err(format!(
+                "Line {k}'s checksum doesn't match (it ends in {}, the line adds up to {sum}): a character was changed or lost.",
+                given as char
+            ));
+        }
+    }
+    let id = catalogue(l1.as_bytes()).ok_or("Line 1's catalogue number (columns 3-7) doesn't read.")?;
+    if catalogue(l2.as_bytes()) != Some(id) {
+        return Err("Lines 1 and 2 have different catalogue numbers: they come from two satellites.".into());
+    }
+    if id == 0 {
+        return Err("The catalogue number is 0.".into());
+    }
+    let el = ferrite_core::sat::tle::parse(l1.as_bytes(), l2.as_bytes())
+        .filter(|e| e.n != 0 && e.ecc < 10_000_000 && e.incl <= 1_800_000_000)
+        .ok_or("The elements don't read (the epoch, or a number out of range).")?;
+    Ok(Tle { id, name: name.to_string(), el })
+}
+
+/// MHz as typed ("436.795", "145.85 MHz") as Hz; None for one that doesn't read.
+fn mhz(s: &str) -> Option<u64> {
+    let s = s.trim();
+    let s = s.strip_suffix("MHz").or_else(|| s.strip_suffix("mhz")).unwrap_or(s).trim();
+    let (whole, frac) = s.split_once('.').unwrap_or((s, ""));
+    if whole.is_empty()
+        || whole.len() > 5
+        || frac.len() > 6
+        || !(whole.bytes().chain(frac.bytes())).all(|c| c.is_ascii_digit())
+    {
+        return None;
+    }
+    let frac: u64 = format!("{frac:0<6}").parse().ok()?;
+    Some(whole.parse::<u64>().ok()? * 1_000_000 + frac)
+}
+
+/// SAT-13 for a typed frequency: inside 144-148 or 430-440 MHz.
+pub fn in_sat_band(hz: u64) -> bool {
+    Transponder { up: 0, down: f10(hz), ..Default::default() }.in_band()
+}
+
+/// SAT-26: one typed transmitter as the radio's transponder, or why not (`k` counts from 1 for the message).
+fn custom_tp(k: usize, t: &CustomTp) -> Result<Transponder, String> {
+    let freq = |what: &str, s: &str| -> Result<u64, String> {
+        let hz =
+            mhz(s).ok_or_else(|| format!("Transmitter {k}: the {what} \"{}\" isn't a frequency in MHz.", s.trim()))?;
+        if !in_sat_band(hz) {
+            return Err(format!(
+                "Transmitter {k}: the {what} {:.3} MHz is outside the radio's satellite bands (144-148 and 430-440 MHz).",
+                hz as f64 / 1e6
+            ));
+        }
+        Ok(hz)
+    };
+    if t.down.trim().is_empty() {
+        return Err(format!("Transmitter {k}: give its downlink."));
+    }
+    let down = freq("downlink", &t.down)?;
+    let up = if t.up.trim().is_empty() { None } else { Some(freq("uplink", &t.up)?) };
+    let tone = tone(&Some(t.tone.trim().trim_end_matches("Hz").trim().to_string())).ok_or_else(|| {
+        format!("Transmitter {k}: the tone \"{}\" isn't a tone the radio sends (60.0 to 254.1 Hz).", t.tone.trim())
+    })?;
+    let kind = match (t.mode.as_str(), up) {
+        ("APRS", _) => Kind::Aprs,
+        (_, Some(_)) => Kind::Voice,
+        (_, None) => Kind::Beacon,
+    };
+    Ok(Transponder { up: up.map_or(0, f10), down: f10(down), tone, arm: 0, kind })
+}
+
+/// SAT-26: a satellite added in Console as a row with its record (status unknown, flags 0), or what to fix.
+pub fn custom(c: &CustomIn) -> Result<Row, String> {
+    let t = tle(&c.tle)?;
+    if c.tps.is_empty() {
+        return Err("Give it at least one transmitter (its downlink).".into());
+    }
+    if c.tps.len() > TPS {
+        return Err(format!("The radio keeps {TPS} transmitters a satellite."));
+    }
+    let mut tps = [Transponder::default(); TPS];
+    let mut descs = Vec::new();
+    for (k, tp) in c.tps.iter().enumerate() {
+        tps[k] = custom_tp(k + 1, tp)?;
+        let d = tp.desc.trim();
+        descs.push(if d.is_empty() {
+            match tps[k].kind {
+                Kind::Aprs => "APRS".into(),
+                Kind::Voice => "FM voice".into(),
+                Kind::Beacon => "FM, receive only".into(),
+            }
+        } else {
+            d.to_string()
+        });
+    }
+    let short = c.short.trim();
+    if short.len() > 16 {
+        return Err("The name on the radio is 16 characters at most.".into());
+    }
+    let e = Entry {
+        id: t.id,
+        name: t.name.clone(),
+        short: (!short.is_empty()).then(|| short.to_string()),
+        status: String::new(),
+        elements: Omm { epoch: String::new(), n: 0.0, e: 0.0, i: 0.0, raan: 0.0, w: 0.0, m: 0.0, bstar: 0.0 },
+        transmitters: Vec::new(),
+    };
+    let sat = Sat {
+        id: t.id,
+        name: radio_name(&e),
+        status: Status::Unknown,
+        el: t.el,
+        tps,
+        ntp: c.tps.len() as u8,
+        flags: 0,
+    };
+    debug_assert!(wire::decode(&wire::encode(&sat)).is_ok());
+    Ok(row(&sat, t.name, &descs, 0))
+}
+
 /// The info record (LINK-64): the declination (0.1°, east positive), the file's build time and when Console wrote.
 pub fn info_record(decl: Option<i16>, stamp: u32, written: u32) -> Vec<u8> {
     Info { decl, stamp, written }.encode().to_vec()
@@ -369,8 +583,8 @@ pub fn info_of(rec: &[u8]) -> Option<InfoRow> {
     Info::decode(rec).ok().map(|i| InfoRow { decl: i.decl, stamp: i.stamp, written: i.written })
 }
 
-/// SAT-21: whether a connect writes the whole list by itself (Alex, Nov 14, 2026: no picking; the radio holds the
-/// list): the radio's set of satellites isn't the list's (a radio holding none too), or the file was built after the
+/// SAT-21: whether a connect writes the picked satellites by itself (SAT-27): the radio's set of satellites isn't the
+/// picked set (a radio holding none too), or the file was built after the
 /// data the radio holds; and Console last wrote them more than a day ago (at most once a day; a radio with no info
 /// record counts as never written).
 pub fn sync_due(built: u32, same_set: bool, info: Option<InfoRow>, now: u32) -> bool {
@@ -530,6 +744,117 @@ mod tests {
         a.push(1);
         assert_eq!(clock_of(&a), Some(Clock { now: 1_793_541_600, source: "GPS" }));
         assert_eq!(clock_of(&[0, 0]), None);
+    }
+
+    const SO50_TLE: &str = "SAUDISAT 1C (SO-50)
+1 27607U 02058C   26304.82911449  .00000904  00000+0  12403-3 0  9995
+2 27607  64.5527  66.1378 0068979 237.1936 122.2515 14.83296838284727";
+
+    fn tp(mode: &str, down: &str, up: &str, tone: &str) -> CustomTp {
+        CustomTp { desc: String::new(), mode: mode.into(), down: down.into(), up: up.into(), tone: tone.into() }
+    }
+
+    /// SAT-26: a pasted TLE: three lines, 69 columns, both checksums, one catalogue number; Alpha-5 numbers read.
+    #[test]
+    fn tle_checks() {
+        let t = tle(SO50_TLE).unwrap();
+        assert_eq!((t.id, t.name.as_str()), (27_607, "SAUDISAT 1C (SO-50)"));
+        // the same elements as the file's OMM for this set
+        let e: Entry = serde_json::from_str(SO50).unwrap();
+        let omm = elements(&e.elements).unwrap();
+        assert_eq!((t.el.epoch, t.el.incl, t.el.ecc, t.el.n), (omm.epoch, omm.incl, 68_979, omm.n));
+        // a "0 " name line (3LE), indents and blank lines, CRLF
+        let t2 = tle(&format!("\r\n0 SO-50\r\n  {}\r\n", SO50_TLE.lines().skip(1).collect::<Vec<_>>().join("\r\n")))
+            .unwrap();
+        assert_eq!((t2.id, t2.name.as_str()), (27_607, "SO-50"));
+        // one digit changed: line 1's checksum
+        let bad = SO50_TLE.replace("26304.82911449", "26304.82911448");
+        assert!(tle(&bad)
+            .unwrap_err()
+            .contains("Line 1's checksum doesn't match (it ends in 5, the line adds up to 4)"));
+        let bad = SO50_TLE.replace("64.5527", "64.5528");
+        assert!(tle(&bad).unwrap_err().starts_with("Line 2's checksum"));
+        // a minus sign counts 1
+        assert_eq!(tle_sum(b"1-"), 2);
+        // cut short, no name, one line, lines swapped, two satellites
+        assert!(tle(&SO50_TLE[..SO50_TLE.len() - 3]).unwrap_err().contains("not 69"));
+        assert!(tle(&SO50_TLE.lines().skip(1).collect::<Vec<_>>().join("\n"))
+            .unwrap_err()
+            .contains("name as the first line"));
+        assert!(tle("SO-50").unwrap_err().contains("three lines"));
+        let l: Vec<&str> = SO50_TLE.lines().collect();
+        assert!(tle(&format!("{}\n{}\n{}", l[0], l[2], l[1])).unwrap_err().contains("should start with 1"));
+        let other = "2 27608  64.5527  66.1378 0068979 237.1936 122.2515 14.83296838284728";
+        assert!(tle(&format!("{}\n{}\n{other}", l[0], l[1])).unwrap_err().contains("different catalogue numbers"));
+        // Alpha-5 (A0001 is 100001)
+        let a5 = "NEW SAT\n1 A0001U 26001A   26330.50000000  .00001000  00000+0  10000-3 0  9993\n2 A0001  97.5000 120.0000 0010000  90.0000 270.0000 15.20000000    15";
+        assert_eq!(tle(a5).unwrap().id, 100_001);
+        assert_eq!(catalogue(b"1 J0000"), Some(180_000), "I is skipped");
+        assert_eq!(catalogue(b"1 P0000"), Some(230_000), "O is skipped");
+        assert_eq!(catalogue(b"1 I0000"), None);
+    }
+
+    /// SAT-13, SAT-26: a custom satellite's transmitters inside 144-148 and 430-440 MHz only; no uplink, receive
+    /// only; the tone the radio sends; at most five; its record the radio's own check takes.
+    #[test]
+    fn custom_satellites() {
+        let c = |tps: Vec<CustomTp>| custom(&CustomIn { tle: SO50_TLE.into(), short: String::new(), tps });
+        let r = c(vec![
+            tp("FM", "436.795", "145.850", "67.0"),
+            tp("FM", "437.000 MHz", "", ""),
+            tp("APRS", "145.825", "145.825", ""),
+        ])
+        .unwrap();
+        assert_eq!(r.id, 27_607);
+        assert_eq!(r.short, "SAUDISAT 1C (SO-", "the TLE's name cut to 16");
+        assert_eq!(r.status, "unknown");
+        assert_eq!(
+            r.tps[0],
+            TpRow {
+                desc: "FM voice".into(),
+                kind: "Voice",
+                up: 145_850_000,
+                down: 436_795_000,
+                tone: "67.0".into(),
+                arm: String::new()
+            }
+        );
+        assert_eq!((r.tps[1].kind, r.tps[1].up), ("Beacon", 0), "no uplink: receive only");
+        assert_eq!(r.tps[2].kind, "APRS");
+        let s = wire::decode(&r.record).unwrap();
+        assert!(s.tps[0].tx());
+        assert!(!s.tps[1].tx());
+        assert_eq!(held(&r.record).unwrap().epoch, r.epoch);
+        // a name for the radio
+        let n =
+            custom(&CustomIn { tle: SO50_TLE.into(), short: "SO-50".into(), tps: vec![tp("FM", "436.795", "", "")] })
+                .unwrap();
+        assert_eq!(n.short, "SO-50");
+        // the bands' edges
+        for ok in ["144", "148", "430.000", "440.0"] {
+            assert!(c(vec![tp("FM", ok, "", "")]).is_ok(), "{ok}");
+        }
+        for (down, up) in
+            [("29.400", ""), ("401.500", ""), ("440.001", ""), ("436.795", "143.990"), ("436.795", "1240")]
+        {
+            let e = c(vec![tp("FM", down, up, "")]).unwrap_err();
+            assert!(e.contains("is outside the radio's satellite bands (144-148 and 430-440 MHz)"), "{down} {up}: {e}");
+        }
+        assert!(c(vec![tp("FM", "436.795", "", ""), tp("FM", "29.4", "", "")])
+            .unwrap_err()
+            .starts_with("Transmitter 2: the downlink 29.400 MHz"));
+        assert!(c(vec![tp("FM", "436,795", "", "")]).unwrap_err().contains("isn't a frequency"));
+        assert!(c(vec![tp("FM", "", "145.85", "")]).unwrap_err().contains("give its downlink"));
+        assert!(c(vec![tp("FM", "436.795", "145.85", "300")]).unwrap_err().contains("isn't a tone"));
+        assert_eq!(c(vec![tp("FM", "436.795", "145.85", "88.5 Hz")]).unwrap().tps[0].tone, "88.5");
+        assert!(c(vec![]).unwrap_err().contains("at least one"));
+        assert!(c(vec![tp("FM", "436.795", "", ""); 6]).unwrap_err().contains("5 transmitters"));
+        assert!(custom(&CustomIn {
+            tle: SO50_TLE.into(),
+            short: "SEVENTEEN LETTERS".into(),
+            tps: vec![tp("FM", "436.795", "", "")]
+        })
+        .is_err());
     }
 
     #[test]

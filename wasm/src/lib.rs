@@ -1519,6 +1519,13 @@ pub fn sats_refresh(file: &str, held: &[u8]) -> Result<Vec<u8>, JsError> {
     sats::refresh(file, &recs).map(|v| v.concat()).map_err(|e| JsError::new(&e))
 }
 
+/// SAT-26: a satellite added in Console (JSON `sats::CustomIn`) as a row with its record (JSON), or what to fix.
+#[wasm_bindgen]
+pub fn sat_custom(input: &str) -> Result<String, JsError> {
+    let c: sats::CustomIn = serde_json::from_str(input).map_err(|e| JsError::new(&e.to_string()))?;
+    sats::custom(&c).map(|r| json(&r)).map_err(|e| JsError::new(&e))
+}
+
 /// The info record (LINK-64); `decl` in 0.1 degree east positive, 0x7FFF none.
 #[wasm_bindgen]
 pub fn sat_info_record(decl: i32, stamp: u32, written: u32) -> Vec<u8> {
