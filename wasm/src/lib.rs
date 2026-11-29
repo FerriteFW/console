@@ -1,7 +1,7 @@
 //! The core for the browser. Structures cross as JSON strings (the UI parses them); bytes as `Uint8Array`.
 
 use ferrite_console_core::{
-    answers, aprs, aprs_settings, arrange, channels, chirp, demo, ffw, firmware, install, keys, library, lists,
+    airlines, answers, aprs, aprs_settings, arrange, channels, chirp, demo, ffw, firmware, install, keys, library, lists,
     liveview, log, migrate, plan, records, sats, session, settings, signature, timing, ui, uid, wmm, zonecap,
 };
 use wasm_bindgen::prelude::*;
@@ -841,6 +841,16 @@ impl FfwFile {
         let steps = ffw::write_plan(&f.parts).map_err(|e| JsError::new(&e))?;
         Ok(FfwFile { f, steps })
     }
+    /// ACARS-6.1 (decision 495): the airline list's CSV (data.ferritefw.dev's) packed, as one part to write the way
+    /// an update's parts go (then the stamp). Throws when the list doesn't read.
+    pub fn airlines(csv: &str) -> Result<FfwFile, JsError> {
+        let (f, steps) = airlines::update(csv).map_err(|e| JsError::new(&e))?;
+        Ok(FfwFile { f, steps })
+    }
+    /// The first part's first `n` bytes (the airline table's header, to compare with the radio's).
+    pub fn head(&self, n: usize) -> Vec<u8> {
+        self.f.parts.first().map_or(Vec::new(), |p| p.data[..n.min(p.data.len())].to_vec())
+    }
     /// `{version, build, kind, layout, signed, parts: [{file, addr, size}]}`.
     pub fn summary(&self) -> String {
         let m = &self.f.manifest;
@@ -874,6 +884,13 @@ impl FfwFile {
     pub fn region(&self, i: usize) -> String {
         self.steps[i].region.clone()
     }
+}
+
+/// ACARS-6.1: an airline table's header (its first 16 bytes, read from the radio or packed here) as
+/// `{rows, crc, rows_at, rows_len}`, or `null` when it isn't one (none on the radio).
+#[wasm_bindgen]
+pub fn airlines_header(h: &[u8]) -> String {
+    json(&airlines::header(h))
 }
 
 // The Install page (`ferrite_console_core::install`): the reader's backup, SSB, back to stock.

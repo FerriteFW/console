@@ -768,6 +768,9 @@ export type MigratePlan = wasm.MigratePlan;
 /** A checked update file, `.ffw` (core/src/ffw.rs; ferrite decision 335): its image and its SPI parts' writes. */
 export const FfwFile = wasm.FfwFile;
 export type FfwFile = wasm.FfwFile;
+/** ACARS-6.1: an airline table's header (16 bytes: the radio's, or `FfwFile.airlines(csv).head(16)`), or null. */
+export type AirlineTable = { rows: number; crc: number; rows_at: number; rows_len: number };
+export const airlinesHeader = (h: Uint8Array): AirlineTable | null => JSON.parse(wasm.airlines_header(h));
 export type FfwSummary = {
   version: string;
   build: string;

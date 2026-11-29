@@ -7,13 +7,14 @@
 //!
 //! [`read`] checks it whole before anything is written: the signature against Ferrite's key (an unsigned file only
 //! with the developer option), every file's size and SHA-256, each part's header (its format and this build's ID,
-//! its CRC) and its target. A part aimed at calibration, the update area, the layout header or the migration mark,
+//! its CRC; the airline table, `airlines.bin`, by its own header instead: it names no build, ACARS-6, decision 495)
+//! and its target. A part aimed at calibration, the update area, the layout header or the migration mark,
 //! or outside the layout 3 regions parts may use, is refused whatever the manifest says ([`target_problem`]).
 //! [`write_plan`] gives the raw writes (LINK-59 – LINK-62) that put the parts on the radio once the MCU is flashed.
 
 use crate::firmware::crc32;
 use crate::migrate::Step;
-use ferrite_core::layout::{CALIBRATION, DICTIONARY, FONTS, LANGUAGES, LAYOUT_HEADER, LAYOUT_VERSION, MIGRATE_MARK, SCREENS, TEXT_PACK, UPDATE_AREA};
+use ferrite_core::layout::{AIRLINES, CALIBRATION, DICTIONARY, FONTS, LANGUAGES, LAYOUT_HEADER, LAYOUT_VERSION, MIGRATE_MARK, SCREENS, TEXT_PACK, UPDATE_AREA};
 use ferrite_core::link::{data, msg};
 use ferrite_core::sha256::sha256;
 use serde::{Deserialize, Serialize};
@@ -30,7 +31,7 @@ const PART_HEADER: usize = ferrite_core::part::HEADER;
 const FORBIDDEN: [(&str, Range<u32>); 4] =
     [("calibration", CALIBRATION), ("the update area", UPDATE_AREA), ("the layout header", LAYOUT_HEADER), ("the migration mark", MIGRATE_MARK)];
 /// The layout 3 regions parts may go in.
-const PART_REGIONS: [Range<u32>; 5] = [TEXT_PACK, DICTIONARY, LANGUAGES, SCREENS, FONTS];
+const PART_REGIONS: [Range<u32>; 6] = [TEXT_PACK, DICTIONARY, AIRLINES, LANGUAGES, SCREENS, FONTS];
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct FileEntry {
@@ -234,7 +235,13 @@ pub fn read_with(key: &str, b: &[u8], dev_unsigned: bool) -> Result<Ffw, Vec<Str
                     problems.push(p);
                     continue;
                 }
-                match header_problem(d, &m.build) {
+                // ACARS-6, decision 495: the airline table is the same for every build: its own header, size and CRC
+                let problem = if AIRLINES.contains(&addr) {
+                    ferrite_core::airlines::check_table(d).is_none().then(|| "not an airline table (its header, size or CRC)".to_string())
+                } else {
+                    header_problem(d, &m.build)
+                };
+                match problem {
                     Some(p) => problems.push(format!("{}: {p}", f.file)),
                     None => parts.push(Part { file: f.file.clone(), addr, data: d.clone() }),
                 }
@@ -400,5 +407,33 @@ mod tests {
         // to an end below the start in a release build, inside every region).
         assert!(target_problem("x", 0x09_0000, 100, u64::MAX).is_some());
         assert_eq!(target_problem("x", 0x24_8000, 3000, 0x8000), None);
+        assert_eq!(target_problem("airlines.bin", 0x0C_0000, 21_000, 0x8000), None, "ACARS-6: the airline table");
+        assert!(target_problem("airlines.bin", 0x0C_0000, 100, 0x9000).is_some(), "past the airline table");
+    }
+
+    /// ACARS-6, decision 495: `airlines.bin` is checked by its own header (no build's); anything else there is
+    /// refused, and the other parts still need this build's header.
+    #[test]
+    fn the_airline_table_has_its_own_header() {
+        let table = crate::airlines::pack(crate::airlines::FIXTURE_CSV).unwrap();
+        let with = |d: &[u8]| {
+            let mut e = entries(GOOD);
+            let m: serde_json::Value = serde_json::from_slice(&e[0].1).unwrap();
+            let mut m = m;
+            m["files"].as_array_mut().unwrap().push(serde_json::json!({"file": "spi/airlines.bin", "target": "spi", "addr": 0x0C_0000, "max": 0x8000,
+                "size": d.len(), "sha256": hex(&sha256(d))}));
+            e[0].1 = serde_json::to_vec(&m).unwrap();
+            e.retain(|x| x.0 != "manifest.minisig");
+            e.push(("spi/airlines.bin".into(), d.to_vec()));
+            rezip(&e)
+        };
+        let f = read_with(key(), &with(&table), true).unwrap();
+        assert!(f.parts.iter().any(|p| p.file == "spi/airlines.bin" && p.addr == 0x0C_0000 && p.data == table));
+        let mut bad = table.clone();
+        bad[20] ^= 1;
+        let p = read_with(key(), &with(&bad), true).unwrap_err();
+        assert!(p.iter().any(|x| x.contains("not an airline table")), "{p:?}");
+        let p = read_with(key(), &with(&table[..table.len() - 1]), true).unwrap_err();
+        assert!(p.iter().any(|x| x.contains("not an airline table")), "{p:?}");
     }
 }

@@ -374,6 +374,24 @@ export class SiteData {
   }
 
   /**
+   * The airline list (`airlines/airlines.csv`, format `airlines-1`, ACARS-6.1): the server's, kept in the cache each
+   * time, else the last one kept (as `sats`). `kept`: it came from the cache.
+   */
+  async airlines(): Promise<{ text: string; kept: boolean }> {
+    const store = await this.store;
+    const key = this.url("airlines/airlines.csv");
+    try {
+      const text = await (await this.get("airlines/airlines.csv")).text();
+      await store?.put(key, new Response(text)).catch(() => {});
+      return { text, kept: false };
+    } catch (e) {
+      const hit = await store?.match(key);
+      if (hit) return { text: await hit.text(), kept: true };
+      throw e;
+    }
+  }
+
+  /**
    * A source's index. A source saved whole for offline use keeps its saved index (its build date pins the tiles):
    * when the server has a newer build, `newer` says so, and the saved one stays in use until `update`. Any other
    * source follows the server's index (the site holds only the latest build: an older build's tiles are gone), and
