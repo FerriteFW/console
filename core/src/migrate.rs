@@ -623,6 +623,7 @@ mod tests {
             msg_to: Default::default(),
             fx25: None,
             device: None,
+            mic_e: 0,
         }
     }
 
