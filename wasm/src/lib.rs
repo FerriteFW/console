@@ -116,7 +116,7 @@ pub fn protocol() -> String {
                   "READ_MAX": ferrite_console_core::link::data::READ_MAX, "SECTOR": ferrite_console_core::link::data::SECTOR },
         "what": { "SETTINGS": what::SETTINGS, "CHANNEL": what::CHANNEL, "ZONE": what::ZONE, "PRESET": what::PRESET, "APRS": what::APRS, "POSITION": what::POSITION,
                   "QUICK": what::QUICK, "WAYPOINT": what::WAYPOINT, "DTMF": what::DTMF, "PRESET_SKIPS": what::PRESET_SKIPS,
-                  "SAT": what::SAT, "SAT_INFO": what::SAT_INFO, "RADIO": what::RADIO },
+                  "SAT": what::SAT, "SAT_INFO": what::SAT_INFO, "RADIO": what::RADIO, "ACARS_OWN": what::ACARS_OWN },
         "limits": { "channels": channels::MAX_CHANNELS, "zones": ferrite_console_core::radioside::MAX_ZONES, "zoneCap": channels::ZONE_CAP,
                     "contacts": lists::CONTACT_MAX, "waypoints": lists::WAYPOINT_MAX, "sats": sats::MAX },
         "protocol": ferrite_console_core::link::PROTOCOL,
@@ -739,6 +739,12 @@ pub fn settings_extras_from_dump(text: &str) -> String {
 #[wasm_bindgen]
 pub fn settings_extras_from_radio(rec: &[u8]) -> String {
     json(&settings::extras_from_radio(rec))
+}
+
+/// LINK-74, ACARS-3.2: your own ACARS frequencies from their record, as Radio Settings' values.
+#[wasm_bindgen]
+pub fn settings_extras_from_acars(rec: &[u8]) -> String {
+    json(&ferrite_console_core::acars_own::extras_from_record(rec))
 }
 
 /// Where the dump's settings end: Console stops reading the dump at a line starting with it.

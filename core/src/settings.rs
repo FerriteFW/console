@@ -1104,6 +1104,7 @@ pub fn view(rec: &[u8], ex: &Extras) -> View {
         *n = if n.is_empty() { a } else { format!("{a} {n}") };
     }
     groups.push(crate::crossband::group(&s)); // not in the menu tree: its start page's (MENU 0 3 4)
+    groups.push(crate::acars_own::group(ex)); // ACARS-3.2: their own record (LINK-74), not the menu tree's
     groups.push(GroupView {
         path: "owner".into(),
         name: "Owner card".into(),
@@ -1121,6 +1122,9 @@ pub fn set(rec: &[u8], ex: &Extras, id: &str, value: &str) -> Result<(Vec<u8>, E
     let mut s = settings_of(rec);
     if let Some(r) = crate::crossband::set(&s, id, value) {
         return r.map(|n| (record_of(&n), ex.clone()));
+    }
+    if let Some(r) = crate::acars_own::set(ex, id, value) {
+        return r.map(|n| (rec.to_vec(), n));
     }
     if let Some(f) = text_field(id) {
         let v = f.check(value)?;
@@ -1259,6 +1263,10 @@ pub fn plan(base: &[u8], base_ex: &Extras, want: &[u8], want_ex: &Extras) -> Pla
         if let Some(r) = radio_write(&only(base_ex), &only(want_ex)) {
             ops.push(Op { kind: "write", what: "radio", number: 0, msg: msg::WRITE, payloads: write_payloads(what::RADIO, 0, &r) });
         }
+        // ACARS-3.2, LINK-74: your own ACARS frequencies, their own record
+        if let Some(r) = crate::acars_own::record_write(base_ex, want_ex) {
+            ops.push(Op { kind: "write", what: "acars", number: 0, msg: msg::WRITE, payloads: write_payloads(what::ACARS_OWN, 0, &r) });
+        }
         let term = term_items();
         let run = linkside(|l| {
             l.term = Some((term, base_ex.clone()));
@@ -1281,7 +1289,8 @@ pub fn plan(base: &[u8], base_ex: &Extras, want: &[u8], want_ex: &Extras) -> Pla
         match run {
             Err(e) => problems.push(problem(e)),
             Ok((back, now)) => {
-                let back_ex: Extras = want_ex.keys().filter_map(|k| now.get(k).map(|v| (k.clone(), v.clone()))).collect();
+                let mut back_ex: Extras = want_ex.keys().filter_map(|k| now.get(k).map(|v| (k.clone(), v.clone()))).collect();
+                back_ex.extend(crate::acars_own::only(want_ex)); // their record, checked by `set` (own_parse)
                 for c in diff(want, want_ex, &back, &back_ex) {
                     problems.push(problem(format!(
                         "{} {}: the radio would keep {} ({})",
@@ -1676,6 +1685,7 @@ mod tests {
                 "Transmit",
                 "System",
                 "Crossband repeater",
+                "ACARS frequencies",
                 "Owner card"
             ]
         );

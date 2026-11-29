@@ -88,7 +88,7 @@ export type Protocol = {
   msg: Record<"HELLO" | "INFO" | "AUTH" | "READ" | "WRITE" | "DELETE" | "BEGIN" | "END" | "SLOT" | "BAUD" | "REBOOT" | "KEY" | "CMD" | "MORE" | "UI" | "READ_MANY" | "WRITE_MANY" | "USED" | "LOG_READ" | "SUBSCRIBE" | "EVENT" | "HEARD" | "MSGS" | "MSG_SEND" | "MSG_STOP" | "MSG_DELETE" | "AUDIO" | "AUDIO_DATA" | "DATA_READ" | "DATA_WRITE" | "CLOCK" | "STATE" | "TUNE" | "BEACON" | "SSB_WRITE", number>;
   /** LINK-59: `DATA_READ`'s ops and its most bytes, and the erase unit. */
   data: { READ: number; CRC: number; READ_MAX: number; SECTOR: number };
-  what: Record<"SETTINGS" | "CHANNEL" | "ZONE" | "PRESET" | "APRS" | "POSITION" | "QUICK" | "WAYPOINT" | "DTMF" | "PRESET_SKIPS" | "SAT" | "SAT_INFO" | "RADIO", number>;
+  what: Record<"SETTINGS" | "CHANNEL" | "ZONE" | "PRESET" | "APRS" | "POSITION" | "QUICK" | "WAYPOINT" | "DTMF" | "PRESET_SKIPS" | "SAT" | "SAT_INFO" | "RADIO" | "ACARS_OWN", number>;
   /** The link protocol this Console speaks (decision 385: 1 until Ferrite 0.9; a radio on another is only updated). */
   protocol: number;
   /** LINK-35.2: HELLO's capability bits (only what differs by build or session). */
@@ -520,6 +520,8 @@ export const settingsRestore = (text: string): Restored => JSON.parse(wasm.setti
 export const extrasFromDump = (text: string): Extras => JSON.parse(wasm.settings_extras_from_dump(text));
 /** LINK-66 (decision 347): Watch and Battery Save from the radio record. */
 export const extrasFromRadio = (rec: Uint8Array): Extras => JSON.parse(wasm.settings_extras_from_radio(rec));
+/** LINK-74, ACARS-3.2: your own ACARS frequencies' record as Radio Settings' values. */
+export const extrasFromAcars = (rec: Uint8Array): Extras => JSON.parse(wasm.settings_extras_from_acars(rec));
 /** LINK-33 (decision 347): the library's tune as `SLOT`'s payload; throws the reason when it can't be one. */
 export const slotTune = (slot: number, hz: number, mode: string, txTone: string, rxTone: string, shiftHz: number): Uint8Array =>
   wasm.library_slot_tune(slot, hz, mode, txTone, rxTone, shiftHz);
