@@ -173,10 +173,25 @@ fn satellites() {
                 }
                 let _ = satmap::next_passes(&recs, now, (49.2, -123.1));
                 let _ = sats::refresh(&json, &recs);
+                // SAT-26: a pasted TLE and typed transmitters, damaged: an error, never a panic
+                let tle = mutate_text(&mut rng, CUSTOM_TLE);
+                let tp = sats::CustomTp {
+                    desc: String::new(),
+                    mode: "FM".into(),
+                    down: mutate_text(&mut rng, "436.795"),
+                    up: mutate_text(&mut rng, "145.85"),
+                    tone: mutate_text(&mut rng, "67.0"),
+                };
+                if let Ok(r) = sats::custom(&sats::CustomIn { tle, short: String::new(), tps: vec![tp] }) {
+                    assert!(sats::held(&r.record).is_some(), "own record");
+                }
             });
         }
     });
 }
+
+/// SO-50's element set as pasted (SAT-26).
+const CUSTOM_TLE: &str = "SO-50\n1 27607U 02058C   26304.82911449  .00000904  00000+0  12403-3 0  9995\n2 27607  64.5527  66.1378 0068979 237.1936 122.2515 14.83296838284727";
 
 /// The reader's console lines (`flash`, `sys`, `flashcrc`, `mdump`) and backup file names: no panic.
 #[test]

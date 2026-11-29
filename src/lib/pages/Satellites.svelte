@@ -1,10 +1,12 @@
 <script lang="ts">
-  // Satellites (manual chapter 28a; SAT-2, SAT-9, SAT-13, SAT-15, SAT-18, SAT-21): the satellites an FM handheld can
-  // work, from data.ferritefw.dev (CelesTrak's elements, SatNOGS DB's transponders), and what the radio holds. Write
-  // puts the whole list on the radio (up to 32, the active first) with its clock and the magnetic declination.
+  // Satellites (manual chapter 28a; SAT-2, SAT-9, SAT-13, SAT-15, SAT-18, SAT-21, SAT-26, SAT-27): the satellites an
+  // FM handheld can work, from data.ferritefw.dev (CelesTrak's elements, SatNOGS DB's transponders), your own from a
+  // pasted TLE, and what the radio holds. A tick per satellite picks it for the radio (32 places); Write puts the
+  // picked ones on it with its clock and the magnetic declination.
   import { satellites, ageDays, ageLevel, declText } from "../satellites.svelte";
   import { radio } from "../radio.svelte";
-  import { loadCore, P, satNextPasses, type SatPass, type SatRow, type SatTp } from "../core";
+  import { loadCore, P, satNextPasses, type SatCustomTp, type SatPass, type SatRow, type SatTp } from "../core";
+  import { twoWay } from "../satpicks";
   import SatMap from "../components/SatMap.svelte";
   import { library } from "../library.svelte";
   import { canLocate, here } from "../here";
@@ -35,7 +37,7 @@
   const choices = $derived.by(() => {
     const seen = new Set<number>();
     const out: SatRow[] = [];
-    for (const s of [...(file?.sats ?? []), ...(satellites.held ?? [])]) if (!seen.has(s.id) && seen.add(s.id)) out.push(s);
+    for (const s of [...satellites.list, ...(satellites.held ?? [])]) if (!seen.has(s.id) && seen.add(s.id)) out.push(s);
     return out;
   });
   // SAT-23: passes over the Near me place, else over this computer (decision 398)
@@ -72,11 +74,14 @@
     document.querySelector('[aria-label="On the map"]')?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   };
 
-  // One list (Alex, Nov 14, 2026: two lists confused): the file's satellites in the order they go to the radio, then
-  // any the radio holds that the file doesn't (added in the terminal), each marked whether the radio has it
+  // One list (Alex, Nov 14, 2026: two lists confused): the file's satellites and yours (SAT-26), each with its tick
+  // (SAT-27), then any the radio holds that the list doesn't (added in the terminal), each marked whether the radio
+  // has it
   const heldIds = $derived(new Set((satellites.held ?? []).map((s) => s.id)));
+  const pickedIds = $derived(new Set(satellites.pickedIds));
+  const customIds = $derived(new Set(satellites.customRows.map((s) => s.id)));
   const rows = $derived.by(() => {
-    const listed = satellites.toWrite;
+    const listed = satellites.list;
     const ids = new Set(listed.map((s) => s.id));
     const all = [...listed.map((s) => ({ s, only: false })), ...(satellites.held ?? []).filter((h) => !ids.has(h.id)).map((s) => ({ s, only: true }))];
     // by next pass (Alex): up now first (by when it sets), then the soonest; none within two days, or no place, last
@@ -91,22 +96,59 @@
   );
   // where the radio stands against the list
   const radioState = $derived.by(() => {
-    if (!connected) return "Connect a radio to put the list on it.";
+    if (!connected) return "Connect a radio to put your picks on it.";
     if (!satellites.held) return supported ? "Reading the radio's satellites…" : "This radio's firmware has no satellites over the link: update Ferrite.";
     const held = satellites.held;
-    if (!held.length) return "The radio holds no satellites yet: Write puts the list on it.";
+    if (!held.length) return "The radio holds no satellites yet: Write puts your picks on it.";
     const listed = satellites.toWrite;
     const same = listed.length === held.length && listed.every((s) => heldIds.has(s.id));
     const stamp = satellites.info?.stamp ?? 0;
-    if (same && file && stamp >= file.built) return `The radio has this list (${held.length} satellites).`;
-    if (same) return `The radio has these ${held.length} satellites with older data: Write updates them${satellites.auto ? " (and the next connect does by itself)" : ""}.`;
-    return `The radio holds ${held.length} satellites, not this list: Write puts the list on it${satellites.auto ? " (and the next connect does by itself)" : ""}.`;
+    if (same && file && stamp >= file.built) return `The radio has your picks (${held.length} satellites).`;
+    if (same) return `The radio has your ${held.length} picks with older data: Write updates them${satellites.auto ? " (and the next connect does by itself)" : ""}.`;
+    return `The radio holds ${held.length} satellites, not your picks: Write puts them on it${satellites.auto ? " (and the next connect does by itself)" : ""}.`;
   });
 
   const mhz = (hz: number) => (hz / 1e6).toFixed(3);
   const tpText = (t: SatTp) =>
     `${t.kind} ↓${mhz(t.down)}${t.up ? ` ↑${mhz(t.up)}` : " (receive only)"}${t.tone ? ` tone ${t.tone}` : ""}${t.arm ? ` (arm ${t.arm})` : ""}`;
   const ageTag = (s: SatRow) => ["green", "amber", "red"][ageLevel(s.id, s.epoch, now)];
+  const pickBox = (s: SatRow, on: boolean, e: Event & { currentTarget: HTMLInputElement }) => {
+    if (!satellites.pick(s.id, on)) e.currentTarget.checked = !on;
+  };
+
+  // SAT-26: your own satellite: a pasted TLE and its transmitters (no uplink: receive only)
+  const blankTp = (): SatCustomTp => ({ desc: "", mode: "FM", down: "", up: "", tone: "" });
+  let formOpen = $state(false);
+  let editing = $state<number | null>(null);
+  let tle = $state("");
+  let short = $state("");
+  let tps = $state<SatCustomTp[]>([blankTp()]);
+  let formError = $state("");
+  let customNote = $state("");
+  const openForm = (id: number | null = null) => {
+    const c = id === null ? null : satellites.customOf(id);
+    editing = c ? id : null;
+    tle = c?.tle ?? "";
+    short = c?.short ?? "";
+    tps = c ? c.tps.map((t) => ({ ...t })) : [blankTp()];
+    formError = "";
+    formOpen = true;
+    queueMicrotask(() => document.querySelector('[aria-label="Your satellite"]')?.scrollIntoView({ behavior: "smooth", block: "nearest" }));
+  };
+  const saveForm = async () => {
+    formError = "";
+    try {
+      const note = await satellites.saveCustom({ tle, short, tps: $state.snapshot(tps) }, editing);
+      customNote = `${editing === null ? "Added" : "Saved"} your satellite.${note ? " " + note : ""}`;
+      formOpen = false;
+    } catch (e) {
+      formError = (e as Error).message;
+    }
+  };
+  const remove = (s: SatRow) => {
+    satellites.removeCustom(s.id);
+    customNote = `Removed ${s.short}.`;
+  };
   const date = (t: number) => (t ? new Date(t * 1000).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "never");
 </script>
 
@@ -117,7 +159,7 @@
       <button
         class="btn primary"
         disabled={!supported || busy || !file || !satellites.toWrite.length}
-        onclick={() => satellites.write()}
+        onclick={() => ((customNote = ""), satellites.write())}
         title="Write the satellite list to the radio, with its clock and the magnetic declination at its position">Write to radio</button
       >
     </div>
@@ -143,11 +185,67 @@
       <span>Loading the satellite list…</span>
     {:else if file}
       <span
-        >List of {file.built_text}{satellites.fileKept ? " (the copy kept on this computer: the server couldn't be reached)" : ""}: {file.sats.length} satellites an FM handheld can work{file.sats.length > max ? `; the radio holds ${max} (active first)` : ""}.</span
+        >List of {file.built_text}{satellites.fileKept ? " (the copy kept on this computer: the server couldn't be reached)" : ""}: {file.sats.length} satellites an FM handheld can work{satellites.customRows.length
+          ? `, and ${satellites.customRows.length} of your own`
+          : ""}.</span
       >
     {/if}
   </div>
   <div class="pg-status" data-k="radio-state"><span>{radioState}</span></div>
+  {#if file || satellites.customRows.length}
+    <div class="pg-status picks" data-k="picks">
+      <span
+        >Picked for the radio: <b>{satellites.pickedIds.length} of {max}</b>{satellites.picksChanged
+          ? " (your picks)"
+          : " (to start: the two-way satellites and your own; receive-only ones are off until you tick them)"}.</span
+      >
+      {#if satellites.picksChanged}<button class="btn quiet" onclick={() => satellites.resetPicks()} title="Pick the two-way satellites and your own again, following the list as it changes">Back to the default picks</button>{/if}
+      <button class="btn quiet" onclick={() => openForm()} disabled={formOpen && editing === null}>Add your own satellite</button>
+    </div>
+  {/if}
+  {#if satellites.pickNote}<div class="pg-banner" role="alert" data-k="pick-note">{satellites.pickNote}</div>{/if}
+  {#if customNote}<div class="pg-banner ok" aria-live="polite" data-k="custom-note">{customNote}</div>{/if}
+
+  {#if formOpen}
+    <section class="custom" aria-label="Your satellite">
+      <h3>{editing === null ? "Add your own satellite" : "Edit your satellite"}</h3>
+      <label class="field">
+        <span>TLE: the name line, then lines 1 and 2</span>
+        <textarea rows="3" spellcheck="false" bind:value={tle} aria-label="TLE" placeholder={"SO-50\n1 27607U 02058C   26304.82911449 ...\n2 27607  64.5527  66.1378 ..."}></textarea>
+      </label>
+      <label class="field">
+        <span>Name on the radio (optional, 16 characters)</span>
+        <input type="text" maxlength="16" bind:value={short} aria-label="Name on the radio" placeholder="the TLE's name" />
+      </label>
+      <table class="tbl tps" aria-label="Transmitters">
+        <thead><tr><th>Mode</th><th>Downlink MHz</th><th>Uplink MHz</th><th>Tone Hz</th><th>Description</th><th></th></tr></thead>
+        <tbody>
+          {#each tps as t, k (k)}
+            <tr>
+              <td
+                ><select bind:value={t.mode} aria-label="Mode {k + 1}"><option value="FM">FM</option><option value="APRS">APRS</option></select></td
+              >
+              <td><input type="text" inputmode="decimal" bind:value={t.down} aria-label="Downlink {k + 1}" placeholder="436.795" /></td>
+              <td><input type="text" inputmode="decimal" bind:value={t.up} aria-label="Uplink {k + 1}" placeholder="none: receive only" /></td>
+              <td><input type="text" inputmode="decimal" bind:value={t.tone} aria-label="Tone {k + 1}" placeholder="none" /></td>
+              <td><input type="text" bind:value={t.desc} aria-label="Description {k + 1}" /></td>
+              <td>{#if tps.length > 1}<button class="btn quiet" onclick={() => (tps = tps.filter((_, i) => i !== k))} aria-label="Remove transmitter {k + 1}">Remove</button>{/if}</td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+      <p class="sub small">
+        2 m and 70 cm only (144-148 and 430-440 MHz): the radio uses nothing else. No uplink: receive only. Up to five transmitters. Your satellite's elements
+        aren't updated from the list: paste a fresh TLE when its data age turns amber.
+      </p>
+      {#if formError}<p class="problem" role="alert" data-k="custom-error">{formError}</p>{/if}
+      <div class="row">
+        <button class="btn" disabled={tps.length >= 5} onclick={() => (tps = [...tps, blankTp()])}>Add a transmitter</button>
+        <button class="btn primary" onclick={saveForm}>{editing === null ? "Add" : "Save"}</button>
+        <button class="btn quiet" onclick={() => (formOpen = false)}>Cancel</button>
+      </div>
+    </section>
+  {/if}
   {#if satellites.fileError}<div class="pg-banner">{satellites.fileError}</div>{/if}
   {#if satellites.error}<div class="pg-banner">{satellites.error}</div>{/if}
   {#if satellites.notice}<div class="pg-banner ok" aria-live="polite">{satellites.notice}</div>{/if}
@@ -176,14 +274,30 @@
         <table class="tbl" aria-label="Satellites">
           <thead
             ><tr
-              ><th>Name</th><th>Next pass</th><th title="Whether the radio holds it">On the radio</th><th title="How old its orbit data is: passes drift as it ages">Data age</th><th>Transponders</th><th>NORAD</th></tr
+              ><th title="Picked for the radio ({max} places)">Pick</th><th>Name</th><th>Next pass</th><th title="Whether the radio holds it">On the radio</th><th title="How old its orbit data is: passes drift as it ages">Data age</th><th>Transponders</th><th>NORAD</th></tr
             ></thead
           >
           <tbody>
             {#each rows as { s, only } (s.id)}
               <tr class="pickable" class:shown={onMap?.id === s.id} data-sat={s.id} title="Show on the map" onclick={() => show(s.id)}>
+                <td class="pick" onclick={(e) => e.stopPropagation()}
+                  >{#if !only}<input
+                      type="checkbox"
+                      aria-label="Pick {s.short}"
+                      checked={pickedIds.has(s.id)}
+                      onchange={(e) => pickBox(s, e.currentTarget.checked, e)}
+                    />{/if}</td
+                >
                 <td
-                  ><span class="nm">{s.short}</span>{#if s.status !== "active" && !only}<span class="tag dim-tag">{s.status}</span>{/if}{#if s.name !== s.short}<span class="full sub small">{s.name}</span>{/if}</td
+                  ><span class="nm">{s.short}</span>{#if customIds.has(s.id)}<span class="tag blue dim-tag">yours</span>{:else if s.status !== "active" && !only}<span class="tag dim-tag"
+                      >{s.status}</span
+                    >{/if}{#if !only && !twoWay(s)}<span class="tag dim-tag">receive only</span>{/if}{#if s.name !== s.short}<span class="full sub small">{s.name}</span>{/if}{#if customIds.has(s.id)}<span
+                      class="mine"
+                      ><button class="btn quiet" onclick={(e) => (e.stopPropagation(), openForm(s.id))}>Edit</button><button
+                        class="btn quiet"
+                        onclick={(e) => (e.stopPropagation(), remove(s))}>Remove</button
+                      ></span
+                    >{/if}</td
                 >
                 <td class="nowrap pass" class:up={next.get(s.id)?.aos !== undefined && next.get(s.id)!.aos <= now}>{passCell(s.id)}</td>
                 <td class="nowrap onradio" class:yes={heldIds.has(s.id)}
@@ -205,7 +319,7 @@
         </p>
       {/if}
       <p class="sub small">
-        Click a satellite to show it on the map. Only 2 m and 70 cm FM and APRS transponders are listed: the radio works nothing else. Data age: how old its orbit
+        Tick the satellites to put on the radio: it keeps {max}. Click a satellite to show it on the map. Only 2 m and 70 cm FM and APRS transponders are listed: the radio works nothing else. Data age: how old its orbit
         data is; passes drift as it ages, and Reload list fetches fresh data. Writing keeps each satellite's own settings on the radio (trim, FD/HD, transponder, power).
       </p>
       {#if file}<p class="dim small">{file.attribution} {file.licence}.</p>{/if}
@@ -257,6 +371,67 @@
   }
   .full {
     display: block;
+  }
+  td.pick {
+    width: 1%;
+  }
+  .picks {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .mine {
+    display: inline-flex;
+    gap: 4px;
+    margin-left: 6px;
+  }
+  .mine .btn {
+    padding: 2px 8px;
+    font-size: 12px;
+  }
+  .custom {
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 12px;
+    margin: 8px 0;
+  }
+  .custom h3 {
+    margin: 0;
+    font-size: 14px;
+  }
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-top: 10px;
+  }
+  .field > span {
+    color: var(--sub);
+    font-size: 11px;
+  }
+  .custom textarea {
+    font-family: inherit;
+    font-size: 12px;
+    white-space: pre;
+    overflow-x: auto;
+  }
+  .custom input[type="text"] {
+    width: 100%;
+    min-width: 70px;
+  }
+  .tps {
+    margin-top: 10px;
+  }
+  .row {
+    display: flex;
+    gap: 8px;
+    margin-top: 10px;
+    flex-wrap: wrap;
+  }
+  .problem {
+    color: var(--red);
+    margin: 8px 0 0;
   }
   .pg-banner.ok {
     border-color: var(--green);

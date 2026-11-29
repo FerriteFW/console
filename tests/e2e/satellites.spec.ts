@@ -1,7 +1,8 @@
-// Satellites (SAT-2, SAT-3, SAT-13, SAT-15, SAT-18, SAT-21; LINK-63 – LINK-65) through the bridge: the list from
-// data.ferritefw.dev (tests/e2e/fixtures/satellites/sats.json: six satellites, one with only a 10 m transmitter the
-// radio can't use), picks, a write (clock, list, info with the declination) read back from the radio, and the
-// refresh on connect when the list is newer, at most once a day, never for a radio holding none. Simulator only: a
+// Satellites (SAT-2, SAT-3, SAT-13, SAT-15, SAT-18, SAT-21, SAT-26, SAT-27; LINK-63 – LINK-65) through the bridge: the
+// list from data.ferritefw.dev (tests/e2e/fixtures/satellites/sats.json: six satellites, one with only a 10 m
+// transmitter the radio can't use), picks, your own satellite from a pasted TLE, a write (clock, picks, info with the
+// declination) read back from the radio, and the refresh on connect when the picks or the list changed, at most once
+// a day. Simulator only: a
 // test shouldn't rewrite a radio's satellites.
 import { type Page, type Route } from "@playwright/test";
 import { readFileSync } from "node:fs";
@@ -66,7 +67,9 @@ test("the list: only what an FM handheld can work, all written, with the clock a
   await expect(listRows(page)).toHaveCount(5);
   await expect(page.getByRole("table", { name: "Satellites" })).not.toContainText("TEVEL2-8");
   await expect(page.locator("[data-status]")).toContainText("List of 2026-10-31: 5 satellites an FM handheld can work.");
-  await expect(page.getByRole("checkbox", { name: /^Pick / })).toHaveCount(0); // no picking (Alex, Nov 14, 2026)
+  // SAT-27: every one picked to start (all two-way)
+  await expect(page.getByRole("checkbox", { name: /^Pick / })).toHaveCount(5);
+  await expect(page.locator('[data-k="picks"]')).toContainText("Picked for the radio: 5 of 32");
   await expect(listRows(page).filter({ hasText: "SO-50" })).toContainText("tone 67.0 (arm 74.4)");
   await ready(page);
   await shot(page, info_, "satellites-01-list");
@@ -76,7 +79,7 @@ test("the list: only what an FM handheld can work, all written, with the clock a
   await expect(radioRows(page)).toHaveCount(5);
   const listed = await state(page, (f: any) => f.satellites.file.sats.map((s: { id: number }) => s.id) as number[]);
   expect((await held(page))!.map((s) => s.id)).toEqual(listed); // the whole list, in its order
-  await expect(page.locator('[data-k="radio-state"]')).toContainText("The radio has this list (5 satellites).");
+  await expect(page.locator('[data-k="radio-state"]')).toContainText("The radio has your picks (5 satellites).");
   // sorted by next pass: up now first, then the soonest
   const order = await listRows(page).locator("td.pass").allTextContents();
   const up = order.filter((t) => t.startsWith("Up now")).length;
@@ -92,7 +95,7 @@ test("the list: only what an FM handheld can work, all written, with the clock a
   await shot(page, info_, "satellites-02-written");
 });
 
-test("SAT-21: a connect puts the whole list on the radio when its set differs or the list is newer, once a day; a radio with none gets it too", async ({ page }) => {
+test("SAT-21: a connect puts the picks on the radio when its set differs or the list is newer, once a day; a radio with none gets it too", async ({ page }) => {
   let body = file("2026-10-30");
   await serveSats(page, () => body);
   await openConsole(page, "satellites");
@@ -127,12 +130,12 @@ test("SAT-21: a connect puts the whole list on the radio when its set differs or
   await expect(toast).toHaveCount(0);
   expect((await info(page))!.written).toBe(written);
 
-  // A radio holding none, a day later: it gets the whole list (Alex, Nov 14, 2026: no picking).
+  // A radio holding none, a day later: it gets the picks.
   await page.evaluate(() => (window as any).ferrite.radio.connectedLink.writeRecords(12, [{ index: 0xffff, record: new Uint8Array() }]));
   await disconnect(page);
   await page.clock.setSystemTime(Date.now() + 4 * day * 1000);
   await ready(page);
-  await expect(toast).toContainText("Put the 5 satellites of the list on the radio", { timeout: long });
+  await expect(toast).toContainText("Put your 5 picked satellites on the radio", { timeout: long });
   await expect.poll(async () => (await held(page))?.length, { timeout: long }).toBe(5);
 });
 
@@ -161,4 +164,115 @@ test("SAT-23: one list sorted by next pass; the map shows the satellite picked i
   const keys = await listRows(page).evaluateAll((trs) => trs.map((tr) => tr.querySelector("td.pass")?.textContent ?? ""));
   const firstNone = keys.findIndex((k) => k.startsWith("none") || k === "–");
   if (firstNone >= 0) expect(keys.slice(firstNone).every((k) => k.startsWith("none") || k === "–")).toBe(true);
+});
+
+/** A TLE line with its checksum (SAT-26: digits added, a minus as 1, modulo 10). */
+const sum = (l: string) => l + ([...l].reduce((a, c) => a + (c === "-" ? 1 : /\d/.test(c) ? +c : 0), 0) % 10);
+/** SO-50's element set under another catalogue number, checksums right. */
+const tleFor = (name: string, id: number) =>
+  [
+    name,
+    sum(`1 ${id}U 02058C   26304.82911449  .00000904  00000+0  12403-3 0  999`),
+    sum(`2 ${id}  64.5527  66.1378 0068979 237.1936 122.2515 14.8329683828472`),
+  ].join("\n");
+
+/** The fixture with a receive-only satellite (an SSTV downlink, no uplink) at the end. */
+function withListenOnly(built: string): string {
+  const f = JSON.parse(file(built));
+  const so50 = f.satellites.find((s: { id: number }) => s.id === 27607);
+  f.satellites.push({
+    ...so50,
+    id: 99001,
+    name: "LISTEN-1",
+    short: "LISTEN-1",
+    transmitters: [{ desc: "SSTV", mode: "FM", up: null, down: [435000000, 435000000], tone: null }],
+  });
+  return JSON.stringify(f);
+}
+
+test("SAT-26, SAT-27: your own satellite from a TLE, picks kept, and the sync writes the picked set", async ({ page }, info_) => {
+  let body = withListenOnly("2026-10-31");
+  await serveSats(page, () => body);
+  await openConsole(page, "satellites");
+  await expect(listRows(page)).toHaveCount(6);
+  const pick = (name: string) => page.getByRole("checkbox", { name: `Pick ${name}`, exact: true });
+  const picks = page.locator('[data-k="picks"]');
+  // two-way picked to start, receive only off
+  await expect(listRows(page).filter({ hasText: "LISTEN-1" })).toContainText("receive only");
+  await expect(pick("LISTEN-1")).not.toBeChecked();
+  await expect(pick("SO-50")).toBeChecked();
+  await expect(picks).toContainText("5 of 32");
+
+  // your own: the checksum checked, then the band, then added and picked
+  await page.getByRole("button", { name: "Add your own satellite" }).click();
+  const form = page.getByRole("region", { name: "Your satellite" });
+  const good = tleFor("MYSAT 1", 99900);
+  await form.getByLabel("TLE").fill(good.replace("64.5527", "64.5528"));
+  await form.getByLabel("Downlink 1").fill("29.400");
+  await form.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(form.locator('[data-k="custom-error"]')).toContainText("Line 2's checksum doesn't match");
+  await form.getByLabel("TLE").fill(good);
+  await form.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(form.locator('[data-k="custom-error"]')).toContainText("the downlink 29.400 MHz is outside the radio's satellite bands (144-148 and 430-440 MHz)");
+  await shot(page, info_, "satellites-03-own-form");
+  await form.getByLabel("Downlink 1").fill("435.300");
+  await form.getByLabel("Name on the radio").fill("MYSAT");
+  await form.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(page.locator('[data-k="custom-note"]')).toContainText("Added your satellite.");
+  const mine = listRows(page).filter({ hasText: "MYSAT" });
+  await expect(mine).toContainText("yours");
+  await expect(mine).toContainText("Beacon ↓435.300 (receive only)");
+  await expect(mine.locator("td").nth(4)).toContainText(/day|today/); // its data age, like the others
+  await expect(pick("MYSAT")).toBeChecked();
+  await expect(picks).toContainText("6 of 32");
+
+  // one with the number of a satellite on the list takes its place
+  await page.getByRole("button", { name: "Add your own satellite" }).click();
+  await form.getByLabel("TLE").fill(tleFor("SAUDISAT 1C (SO-50)", 27607));
+  await form.getByLabel("Name on the radio").fill("MY SO-50");
+  await form.getByLabel("Downlink 1").fill("436.795");
+  await form.getByLabel("Uplink 1").fill("145.850");
+  await form.getByLabel("Tone 1").fill("67.0");
+  await form.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(page.locator('[data-k="custom-note"]')).toContainText("SO-50 (catalogue number 27607) is on the list too: yours takes its place");
+  await expect(listRows(page)).toHaveCount(7);
+  await expect(pick("MY SO-50")).toBeChecked();
+
+  // the picks changed: one off, the receive-only one on
+  await pick("AO-27").uncheck();
+  await pick("LISTEN-1").check();
+  await expect(picks).toContainText("6 of 32 (your picks)");
+
+  await shot(page, info_, "satellites-04-picks");
+  // Write puts the picked set on the radio, yours as typed
+  await ready(page);
+  await write(page, 6);
+  const want = [25544, 26931, 27607, 61781, 99001, 99900];
+  expect((await held(page))!.map((s) => s.id).sort((a, b) => a - b)).toEqual(want);
+  expect((await held(page))!.find((s) => s.id === 27607)!.short).toBe("MY SO-50");
+  expect((await held(page))!.find((s) => s.id === 99900)!.short).toBe("MYSAT");
+  await expect(page.locator('[data-k="radio-state"]')).toContainText("The radio has your picks (6 satellites).");
+  await disconnect(page);
+
+  // kept with Console's settings: a new visit has them; one picked off, the sync two days later writes the rest
+  await page.goto("about:blank");
+  await openConsole(page, "satellites");
+  await expect(listRows(page)).toHaveCount(7);
+  await expect(pick("AO-27")).not.toBeChecked();
+  await expect(pick("LISTEN-1")).toBeChecked();
+  await expect(pick("MYSAT")).toBeChecked();
+  await mine.getByRole("button", { name: "Remove" }).click();
+  await expect(listRows(page)).toHaveCount(6);
+  await expect(picks).toContainText("5 of 32");
+  // a satellite gone from the file drops out of the picks quietly
+  body = file("2026-11-01");
+  await page.getByRole("button", { name: "Reload list" }).click();
+  await expect(listRows(page)).toHaveCount(5);
+  await expect(picks).toContainText("4 of 32");
+  await page.clock.setSystemTime(Date.now() + 2 * day * 1000);
+  await openConsole(page, "live");
+  await ready(page);
+  await expect(page.locator("[data-sat-toast]")).toContainText("Put your 4 picked satellites on the radio", { timeout: long });
+  await expect.poll(async () => (await held(page))?.map((s) => s.id).sort((a, b) => a - b), { timeout: long }).toEqual([25544, 26931, 27607, 61781]);
+  expect((await held(page))!.find((s) => s.id === 27607)!.short).toBe("MY SO-50");
 });

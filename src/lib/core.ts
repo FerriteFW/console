@@ -350,6 +350,11 @@ export const satMap = (record: Uint8Array, now: number, place: { lat: number; lo
   JSON.parse(wasm.sat_map(record, now, !!place, place?.lat ?? 0, place?.lon ?? 0));
 export const satsParse = (json: string): SatsFile => JSON.parse(wasm.sats_parse(json));
 export const satHeld = (rec: Uint8Array): SatRow | null => parsed(wasm.sat_held(rec));
+/** SAT-26: a satellite added in Console: a pasted TLE, an optional name for the radio, its transmitters as typed. */
+export type SatCustomTp = { desc: string; mode: "FM" | "APRS"; down: string; up: string; tone: string };
+export type SatCustom = { tle: string; short: string; tps: SatCustomTp[] };
+/** SAT-26: a custom satellite as a row with its record; throws what to fix (the TLE's checksums, the bands). */
+export const satCustom = (c: SatCustom): SatRow => JSON.parse(wasm.sat_custom(js(c)));
 /** SAT-21: the radio's records again from the file (by NORAD number, in the radio's order). */
 export const satsRefresh = (file: string, held: Uint8Array[]): Uint8Array[] => {
   const flat = new Uint8Array(held.reduce((n, r) => n + r.length, 0));
