@@ -13,7 +13,16 @@
     refused,
     busy,
     change,
-  }: { groups: Group[]; dirty: Set<string>; refused: Record<string, string>; busy: boolean; change: (id: string, value: string) => void } = $props();
+    index = true,
+  }: {
+    groups: Group[];
+    dirty: Set<string>;
+    refused: Record<string, string>;
+    busy: boolean;
+    change: (id: string, value: string) => void;
+    /** The index of the groups beside them (off for one short group, as Decoders › Pager's settings). */
+    index?: boolean;
+  } = $props();
 
   function jump(path: string) {
     document.getElementById(`g-${path}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -28,7 +37,8 @@
   }
 </script>
 
-<div class="layout">
+<div class="layout" class:flat={!index}>
+  {#if index}
   <nav class="index" aria-label="Setting groups">
     {#each groups as g (g.path)}
       <button class="ix" onclick={() => jump(g.path)}>
@@ -38,6 +48,7 @@
       </button>
     {/each}
   </nav>
+  {/if}
   <div class="groups">
     {#each groups as g (g.path)}
       <section class="group" id={`g-${g.path}`} aria-label={g.name}>
@@ -98,6 +109,9 @@
     grid-template-columns: 220px minmax(0, 760px);
     gap: 28px;
     align-items: start;
+  }
+  .layout.flat {
+    grid-template-columns: minmax(0, 760px);
   }
   .index {
     position: sticky;
