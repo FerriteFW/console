@@ -278,7 +278,14 @@ test("install: the website's release comes from the feed (ferrite#293)", async (
 });
 
 test("install: no bundled release and the feed offline: said, a file still works (ferrite#293)", async ({ page }) => {
-  await page.route("**/firmware/manifest.json*", (route: Route) => route.fulfill({ json: { reader: { version: "reader", file: "reader-test.btf", sha256: sha(readerBtf) } } }));
+  // The reader served too: a reader that didn't load (the preview answers its index.html, whose checksum is wrong)
+  // put its own error over the feed's in the one release message, a few milliseconds after the feed's, so this saw
+  // the feed's only when it polled in between.
+  await page.route("**/firmware/**", (route: Route) => {
+    const name = route.request().url().split("/firmware/")[1].split("?")[0];
+    if (name === "manifest.json") return route.fulfill({ json: { reader: { version: "reader", file: "reader-test.btf", sha256: sha(readerBtf) } } });
+    return name === "reader-test.btf" ? route.fulfill({ body: readerBtf, contentType: "application/octet-stream" }) : route.fulfill({ status: 404 });
+  });
   await page.route("https://ferritefw.dev/releases/**", (route: Route) => route.abort());
   await open(page);
   await expect(page.getByText("couldn't get the Ferrite release from ferritefw.dev").first()).toBeAttached();
