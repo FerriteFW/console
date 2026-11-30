@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { initSync } from "../../src/core-wasm/core.js";
-import { ACK, BAD_FRAME, command, E_ORDER, sendAll, type BootPort } from "../../src/lib/bootflash.ts";
+import { ACK, BAD_FRAME, command, E_ORDER, probe, PROBE_GAP_MS, sendAll, type BootPort } from "../../src/lib/bootflash.ts";
 import type { BootStep, FirmwareUpdate } from "../../src/lib/core.ts";
 
 initSync({ module: readFileSync(new URL("../../src/core-wasm/core_bg.wasm", import.meta.url)) });
@@ -72,4 +72,20 @@ test("bootflash: sendAll goes past a resent block the bootloader already had", a
 
 test("bootflash: sendAll stops at an E2 that isn't a resend's", async () => {
   await assert.rejects(sendAll(port([ACK, E_ORDER]).port, update(3), () => {}), /Block 2 of 3: block out of order/);
+});
+
+test("bootflash: a probe's answer 20 ms late is still caught (Linux took 14 ms; the old wait was 15)", async () => {
+  // a port whose answer comes `late` ms after a probe: the wait is the probe's gap, as next() gives it
+  const late = 20;
+  const p = {
+    t: { async write() {} },
+    clear() {},
+    async next(_cmd: number, ms: number) {
+      await new Promise((r) => setTimeout(r, Math.min(ms, late)));
+      return ms >= late ? 0xe5 : null;
+    },
+  } as unknown as BootPort;
+  assert.ok(PROBE_GAP_MS >= 30, "room past the 14 ms measured on Linux");
+  assert.equal(await probe(p, 200), 0xe5);
+  assert.equal(await probe(p, 100, () => {}, 15), null, "the old 15 ms missed it");
 });
