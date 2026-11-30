@@ -15,7 +15,7 @@ import { debugLog } from "./debuglog";
 import { saveAs, type SaveResult } from "./download";
 import { createZip, readZip } from "./zip";
 import { CONSOLE_VERSION } from "./codeplug.svelte";
-import { ACK, askRestart, BootPort, bootRate, CMD_PROBE, sendAll } from "./bootflash";
+import { ACK, askRestart, BootPort, bootRate, CMD_PROBE, PROBE_GAP_MS, sendAll } from "./bootflash";
 import {
   backupCheck,
   backupName,
@@ -804,7 +804,7 @@ class Install {
         if (acked) await t.write(enc("UPDATE"));
       }
       await t.write(probe);
-      if ((await port.next(CMD_PROBE, 15)) !== null) {
+      if ((await port.next(CMD_PROBE, PROBE_GAP_MS)) !== null) {
         await sleep(100);
         port.clear();
         return port;

@@ -57,8 +57,13 @@ export class BootPort {
   }
 }
 
+/** How long each probe waits for the bootloader's answer: 50 ms. On Linux the answer came about 14 ms after the probe
+ * (the cable's ch341 driver, Nov 29, 2026: flash.py's 12 ms missed it every time), and Web Serial and Windows'
+ * driver add more. An answer ends the wait at once; the ~200 ms power-on window still sees 3-4 probes. */
+export const PROBE_GAP_MS = 50;
+
 /** Probes until the bootloader answers (06 in its power-on window, E5 inside); the answer, or null after `ms`. */
-export async function probe(port: BootPort, ms: number, held: () => void = () => {}, gapMs = 15): Promise<number | null> {
+export async function probe(port: BootPort, ms: number, held: () => void = () => {}, gapMs = PROBE_GAP_MS): Promise<number | null> {
   const p = bootProbe();
   const end = performance.now() + ms;
   port.clear();
