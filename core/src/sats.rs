@@ -211,9 +211,10 @@ fn transponder(t: &Tx) -> Option<Transponder> {
     };
     let tp =
         Transponder { up: up.map_or(0, f10), down: f10(down), tone: tone(&t.tone)?, arm: tone(&t.arm_tone)?, kind };
-    // every frequency the transmitter names (a range's both ends) inside the bands
-    let ok = |v: &Option<Vec<u64>>| v.iter().flatten().all(|&f| Transponder { up: 0, down: f10(f), ..tp }.in_band());
-    (tp.in_band() && ok(&t.up) && ok(&t.down)).then_some(tp)
+    // every frequency the transmitter names (a range's both ends) inside the bands: the data file's list stays on
+    // 2 m and 70 cm, receive only too (SAT-28's wider range is for the owner's own satellites)
+    let ok = |v: &Option<Vec<u64>>| v.iter().flatten().all(|&f| in_sat_band(f));
+    (ok(&t.up) && ok(&t.down)).then_some(tp)
 }
 
 fn status(s: &str) -> Status {
@@ -483,29 +484,50 @@ fn mhz(s: &str) -> Option<u64> {
     Some(whole.parse::<u64>().ok()? * 1_000_000 + frac)
 }
 
-/// SAT-13 for a typed frequency: inside 144-148 or 430-440 MHz.
+/// SAT-13 for a frequency: inside 144-148 or 430-440 MHz.
 pub fn in_sat_band(hz: u64) -> bool {
-    Transponder { up: 0, down: f10(hz), ..Default::default() }.in_band()
+    let f = f10(hz);
+    (14_400_000..=14_800_000).contains(&f) || (43_000_000..=44_000_000).contains(&f)
+}
+
+/// SAT-28 for a receive-only downlink: anywhere the radio's two chips receive above HF (64-630 and 756-1300 MHz).
+pub fn in_rx_band(hz: u64) -> bool {
+    hz >= 64_000_000 && ferrite_core::freq::receivable(f10(hz))
 }
 
 /// SAT-26: one typed transmitter as the radio's transponder, or why not (`k` counts from 1 for the message).
 fn custom_tp(k: usize, t: &CustomTp) -> Result<Transponder, String> {
     let freq = |what: &str, s: &str| -> Result<u64, String> {
-        let hz =
-            mhz(s).ok_or_else(|| format!("Transmitter {k}: the {what} \"{}\" isn't a frequency in MHz.", s.trim()))?;
-        if !in_sat_band(hz) {
-            return Err(format!(
-                "Transmitter {k}: the {what} {:.3} MHz is outside the radio's satellite bands (144-148 and 430-440 MHz).",
-                hz as f64 / 1e6
-            ));
-        }
-        Ok(hz)
+        mhz(s).ok_or_else(|| format!("Transmitter {k}: the {what} \"{}\" isn't a frequency in MHz.", s.trim()))
+    };
+    let outside = |what: &str, hz: u64| {
+        format!(
+            "Transmitter {k}: the {what} {:.3} MHz is outside the radio's satellite bands (144-148 and 430-440 MHz).",
+            hz as f64 / 1e6
+        )
     };
     if t.down.trim().is_empty() {
         return Err(format!("Transmitter {k}: give its downlink."));
     }
     let down = freq("downlink", &t.down)?;
     let up = if t.up.trim().is_empty() { None } else { Some(freq("uplink", &t.up)?) };
+    if let Some(u) = up.filter(|&u| !in_sat_band(u)) {
+        return Err(outside("uplink", u));
+    }
+    // SAT-28: receive only (no uplink) listens anywhere the radio receives above HF; a two-way one stays on 2 m
+    // and 70 cm
+    if up.is_none() && !in_rx_band(down) {
+        return Err(format!(
+            "Transmitter {k}: the downlink {:.3} MHz is outside what the radio receives for a satellite (64-630 and 756-1300 MHz).",
+            down as f64 / 1e6
+        ));
+    }
+    if up.is_some() && !in_sat_band(down) {
+        return Err(format!(
+            "{} With an uplink both ends stay there; leave the uplink empty to listen only.",
+            outside("downlink", down)
+        ));
+    }
     let tone = tone(&Some(t.tone.trim().trim_end_matches("Hz").trim().to_string())).ok_or_else(|| {
         format!("Transmitter {k}: the tone \"{}\" isn't a tone the radio sends (60.0 to 254.1 Hz).", t.tone.trim())
     })?;
@@ -834,15 +856,22 @@ mod tests {
         for ok in ["144", "148", "430.000", "440.0"] {
             assert!(c(vec![tp("FM", ok, "", "")]).is_ok(), "{ok}");
         }
-        for (down, up) in
-            [("29.400", ""), ("401.500", ""), ("440.001", ""), ("436.795", "143.990"), ("436.795", "1240")]
-        {
+        for (down, up) in [("401.500", "145.850"), ("440.001", "145.850"), ("436.795", "143.990"), ("436.795", "1240")] {
             let e = c(vec![tp("FM", down, up, "")]).unwrap_err();
             assert!(e.contains("is outside the radio's satellite bands (144-148 and 430-440 MHz)"), "{down} {up}: {e}");
+        }
+        // SAT-28: receive only listens anywhere the radio receives above HF
+        for ok in ["401.500", "440.001", "137.500", "64.000", "630", "756", "1260.5", "1300"] {
+            assert!(c(vec![tp("FM", ok, "", "")]).is_ok(), "{ok}");
+        }
+        for bad in ["29.400", "63.999", "700", "1300.001"] {
+            let e = c(vec![tp("FM", bad, "", "")]).unwrap_err();
+            assert!(e.contains("outside what the radio receives for a satellite (64-630 and 756-1300 MHz)"), "{bad}: {e}");
         }
         assert!(c(vec![tp("FM", "436.795", "", ""), tp("FM", "29.4", "", "")])
             .unwrap_err()
             .starts_with("Transmitter 2: the downlink 29.400 MHz"));
+        assert!(c(vec![tp("FM", "401.5", "145.85", "")]).unwrap_err().contains("leave the uplink empty to listen only"));
         assert!(c(vec![tp("FM", "436,795", "", "")]).unwrap_err().contains("isn't a frequency"));
         assert!(c(vec![tp("FM", "", "145.85", "")]).unwrap_err().contains("give its downlink"));
         assert!(c(vec![tp("FM", "436.795", "145.85", "300")]).unwrap_err().contains("isn't a tone"));

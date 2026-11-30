@@ -213,7 +213,13 @@ test("SAT-26, SAT-27: your own satellite from a TLE, picks kept, and the sync wr
   await expect(form.locator('[data-k="custom-error"]')).toContainText("Line 2's checksum doesn't match");
   await form.getByLabel("TLE").fill(good);
   await form.getByRole("button", { name: "Add", exact: true }).click();
-  await expect(form.locator('[data-k="custom-error"]')).toContainText("the downlink 29.400 MHz is outside the radio's satellite bands (144-148 and 430-440 MHz)");
+  await expect(form.locator('[data-k="custom-error"]')).toContainText("the downlink 29.400 MHz is outside what the radio receives for a satellite (64-630 and 756-1300 MHz)");
+  // SAT-28: off 2 m and 70 cm only receive only: with an uplink, refused
+  await form.getByLabel("Downlink 1").fill("401.500");
+  await form.getByLabel("Uplink 1").fill("145.850");
+  await form.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(form.locator('[data-k="custom-error"]')).toContainText("leave the uplink empty to listen only");
+  await form.getByLabel("Uplink 1").fill("");
   await shot(page, info_, "satellites-03-own-form");
   await form.getByLabel("Downlink 1").fill("435.300");
   await form.getByLabel("Name on the radio").fill("MYSAT");
