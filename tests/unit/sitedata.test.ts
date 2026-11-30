@@ -222,3 +222,15 @@ test("client: airports (level 2) near Vancouver and Ottawa; saved whole, read of
   const r2 = await off.near(["airports"], 45.42, -75.7, 30);
   assert.deepEqual([...new Set(r2.sites.map((s) => s.name))], ["CYOW"]);
 });
+
+test("client: the airline list (ACARS-6.1): the server's, kept; offline, the copy kept", async () => {
+  const store = memStore();
+  const d = new SiteData({ base: BASE, fetch: fake().fetchFn, store });
+  const got = await d.airlines();
+  assert.equal(got.kept, false);
+  assert.match(got.text, /^iata,icao,name/);
+  const off = new SiteData({ base: BASE, fetch: fake({ down: true }).fetchFn, store });
+  assert.deepEqual(await off.airlines(), { text: got.text, kept: true });
+  const none = new SiteData({ base: BASE, fetch: fake({ down: true }).fetchFn, store: null });
+  await assert.rejects(() => none.airlines(), /Can't reach/);
+});

@@ -3,6 +3,7 @@
   // its menu number, name and control (a choice, a level, typed text, read only with its reason, or a link to the
   // page that edits it). Radio Settings and APRS settings both show their records with it; the values and choices
   // are the core's.
+  import type { Snippet } from "svelte";
   import type { SettingItem } from "../core";
 
   type Item = Omit<SettingItem, "kind"> & { kind: SettingItem["kind"] | "link"; href?: string };
@@ -14,6 +15,7 @@
     busy,
     change,
     index = true,
+    after,
   }: {
     groups: Group[];
     dirty: Set<string>;
@@ -22,6 +24,8 @@
     change: (id: string, value: string) => void;
     /** The index of the groups beside them (off for one short group, as Decoders › Pager's settings). */
     index?: boolean;
+    /** Something of the page's own at a group's end (Radio Settings: the airline table under ACARS). */
+    after?: Snippet<[Group]>;
   } = $props();
 
   function jump(path: string) {
@@ -98,6 +102,7 @@
           </div>
         {/if}
         {#if g.note}<p class="gnote">{g.note}</p>{/if}
+        {@render after?.(g)}
       </section>
     {/each}
   </div>

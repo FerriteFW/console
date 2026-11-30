@@ -4,6 +4,7 @@
   // checks are ferrite's own (the core runs its App); nothing here knows a setting by name.
   import SettingsWriteDialog from "../components/SettingsWriteDialog.svelte";
   import SettingRows from "../components/SettingRows.svelte";
+  import AirlineTableRow from "../components/AirlineTableRow.svelte";
   import { settings } from "../settings.svelte";
   import { radio } from "../radio.svelte";
   import { backUp, backUpAll, OPEN_ACCEPT, openFile, picked, saveCodeplug } from "../codeplug.svelte";
@@ -120,7 +121,11 @@
   {#each view?.notes ?? [] as n, i (i)}<div class="banner warn">{n}</div>{/each}
 
   {#if view}
-    <SettingRows {groups} {dirty} refused={settings.refused} {busy} change={(id, v) => settings.change(id, v)} />
+    <SettingRows {groups} {dirty} refused={settings.refused} {busy} change={(id, v) => settings.change(id, v)}>
+      {#snippet after(g)}
+        {#if g.path === "acars"}<AirlineTableRow />{/if}
+      {/snippet}
+    </SettingRows>
   {/if}
 </div>
 

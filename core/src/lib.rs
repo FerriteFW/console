@@ -36,6 +36,7 @@
 //! - [`zonecap`]: a zone holds 256 channels at most (CHAN-35): the counts, the refusal, and splitting a long list.
 
 pub mod acars_own;
+pub mod airlines;
 pub mod answers;
 pub mod aprs;
 pub mod audio;
