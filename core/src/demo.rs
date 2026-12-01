@@ -3,8 +3,9 @@
 //! `MORE` pages), `KEY` (keypad, knob; remote PTT is refused), `CMD` (a line of text) and `BAUD`; the rest answers
 //! `unknown type`. Its screens are a home with three cards and a small quick menu: a look-alike, not the firmware.
 //! Its `HELLO` is protocol 1's (decision 385): every record and message is there, so Console's editors show against
-//! it. `STREAM` (LINK-50) streams its own readback, and ferrite's session streams the records. The radio state,
-//! tuning, beacons and the clock answer `unknown type`: the demo's screen is its own, not ferrite's.
+//! it. `STREAM` (LINK-50) streams its own readback, and ferrite's session streams the records. `STATE` (LINK-67)
+//! gives its home cards as a state record, nothing scanning, so a write's scan stop (console#112) finds nothing to
+//! stop. Tuning, beacons and the clock answer `unknown type`: the demo's screen is its own, not ferrite's.
 //!
 //! Records are the firmware's own: `READ`, `WRITE`, `DELETE`, `BEGIN` and `END` go to ferrite's link session
 //! over an in-memory store ([`crate::radioside`]), seeded with [`demo_set`], so channel programming against the demo
@@ -203,8 +204,39 @@ impl DemoRadio {
             }
             msg::BAUD => (Status::Refused, Vec::new()),
             msg::KEY => self.key(p),
+            msg::STATE if !p.is_empty() => (Status::BadArg, Vec::new()),
+            msg::STATE => (Status::Ok, self.state()),
             _ => (Status::UnknownType, Vec::new()),
         }
+    }
+
+    /// `STATE`'s record (LINK-67): the home cards as the readback shows them, Dry TX on, nothing scanning.
+    fn state(&self) -> Vec<u8> {
+        use ferrite_core::link::state as m;
+        let flags = m::DRY | if self.locked { m::LOCKED } else { 0 };
+        let mut r = vec![m::VERSION, self.active as u8, flags, 76];
+        r.extend(7_900u16.to_le_bytes());
+        r.extend([2, 8]); // GPS: a fix, 8 satellites
+        r.extend(45_421_500i32.to_le_bytes()); // Ottawa, as the channels
+        r.extend((-756_972_000i32).to_le_bytes());
+        // flags, channel (0-based), zone, mode (0 FM, 1 NFM), power (0 low, 1 mid), signal, name: the cards' A, B, C
+        let slots: [(u8, u16, u16, u8, u8, i16, &str); 3] = [
+            (m::OPEN, m::NONE, m::NONE, 0, 1, -73, ""),
+            (m::ON_CHANNEL, 11, 0, 1, 0, m::NO_SIGNAL, "Club rpt"),
+            (m::BROADCAST, m::NONE, m::NONE, 0, 0, m::NO_SIGNAL, ""),
+        ];
+        for (i, (f, ch, zone, mode, power, dbm, name)) in slots.into_iter().enumerate() {
+            r.push(f);
+            r.extend(ch.to_le_bytes());
+            r.extend(zone.to_le_bytes());
+            r.extend(self.freq[i].to_le_bytes()); // already in 10 Hz
+            r.extend([mode, power]);
+            r.extend(dbm.to_le_bytes());
+            let mut n = [0u8; m::NAME_LEN];
+            n[..name.len()].copy_from_slice(name.as_bytes());
+            r.extend(n);
+        }
+        r
     }
 
     fn page(&mut self) -> (Status, Vec<u8>) {
@@ -539,12 +571,18 @@ mod tests {
         assert!(crate::plan::plan(&set, &set).problems.is_empty());
         let i = Info::parse(&ask(&mut r, &mut s, msg::INFO, &[]).1).unwrap();
         assert_eq!((i.channels as usize, i.zones as usize), (set.channels.len(), set.zones.len()));
+        assert_eq!(read_set(&mut r, &mut s), set);
+    }
+
+    /// The set the demo holds, read through the link as Console reads it.
+    fn read_set(r: &mut DemoRadio, s: &mut Session) -> Set {
+        let i = Info::parse(&ask(r, s, msg::INFO, &[]).1).unwrap();
         let mut zones = Vec::new();
         for z in 0..i.zones {
             let mut p = vec![link::what::ZONE];
             p.extend(z.to_le_bytes());
             p.extend(1u16.to_le_bytes());
-            let (st, rest) = ask(&mut r, &mut s, msg::READ_MANY, &p);
+            let (st, rest) = ask(r, s, msg::READ_MANY, &p);
             assert_eq!(st, 0);
             zones.push(rest[5..5 + rest[4] as usize].to_vec());
         }
@@ -553,13 +591,50 @@ mod tests {
             let mut p = vec![link::what::CHANNEL];
             p.extend(n.to_le_bytes());
             p.extend(1u16.to_le_bytes());
-            let (st, rest) = ask(&mut r, &mut s, msg::READ_MANY, &p);
+            let (st, rest) = ask(r, s, msg::READ_MANY, &p);
             if st == 0 && rest.len() > 2 {
                 chans.push(rest[5..5 + rest[4] as usize].to_vec());
             }
         }
         let (back, bad) = Set::from_records(&zones, &chans);
         assert!(bad.is_empty());
-        assert_eq!(back, set);
+        back
+    }
+
+    /// console#112: a write to the demo as Console's write dialog runs it. The scan stop first (LINK-67's state:
+    /// nothing scanning, so no `TUNE`), then the plan's `BEGIN`, every op and `END`, all answered; the demo then
+    /// holds the set written.
+    #[test]
+    fn demo_takes_a_whole_write() {
+        let (mut r, mut s) = (DemoRadio::new(), Session::new());
+        r.feed(&s.take_cable(0.0));
+        let (st, rec) = ask(&mut r, &mut s, msg::STATE, &[]);
+        assert_eq!(st, 0, "the scan stop's state read");
+        let now = crate::state::parse(&rec).expect("a state record this Console reads");
+        assert!(now.slots.iter().all(|sl| !sl.scanning) && now.dry_tx);
+        assert_eq!((now.slots[0].hz, now.slots[1].channel), (145_495_000, Some(12)), "as the cards show");
+        assert_eq!(ask(&mut r, &mut s, msg::STATE, &[1]).0, Status::BadArg as u8);
+        let base = read_set(&mut r, &mut s);
+        let mut want = base.clone();
+        for c in want.channels.iter_mut().take(3) {
+            c.name = format!("Demo {}", c.number);
+        }
+        want.channels.pop();
+        let p = crate::plan::plan(&base, &want);
+        assert!(p.problems.is_empty(), "{:?}", p.problems);
+        assert!(!p.ops.is_empty());
+        assert_eq!(ask(&mut r, &mut s, msg::BEGIN, &p.begin).0, 0);
+        for op in &p.ops {
+            for pl in &op.payloads {
+                // channels and zones by WRITE_MANY, as Console sends them (LINK-21, LINK-41)
+                let (st, _) = match crate::plan::many_body(op.msg, pl) {
+                    Some(b) => ask(&mut r, &mut s, msg::WRITE_MANY, &b),
+                    None => ask(&mut r, &mut s, op.msg, pl),
+                };
+                assert_eq!(st, 0, "{} {} {}", op.kind, op.what, op.number);
+            }
+        }
+        assert_eq!(ask(&mut r, &mut s, msg::END, &[]).0, 0);
+        assert_eq!(read_set(&mut r, &mut s), want);
     }
 }
