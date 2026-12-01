@@ -116,7 +116,7 @@ pub fn protocol() -> String {
                   "READ_MAX": ferrite_console_core::link::data::READ_MAX, "SECTOR": ferrite_console_core::link::data::SECTOR },
         "what": { "SETTINGS": what::SETTINGS, "CHANNEL": what::CHANNEL, "ZONE": what::ZONE, "PRESET": what::PRESET, "APRS": what::APRS, "POSITION": what::POSITION,
                   "QUICK": what::QUICK, "WAYPOINT": what::WAYPOINT, "DTMF": what::DTMF, "PRESET_SKIPS": what::PRESET_SKIPS,
-                  "SAT": what::SAT, "SAT_INFO": what::SAT_INFO, "RADIO": what::RADIO, "ACARS_OWN": what::ACARS_OWN },
+                  "SAT": what::SAT, "SAT_INFO": what::SAT_INFO, "RADIO": what::RADIO, "ACARS_OWN": what::ACARS_OWN, "PAGER_NAME": what::PAGER_NAME },
         "limits": { "channels": channels::MAX_CHANNELS, "zones": ferrite_console_core::radioside::MAX_ZONES, "zoneCap": channels::ZONE_CAP,
                     "contacts": lists::CONTACT_MAX, "waypoints": lists::WAYPOINT_MAX, "sats": sats::MAX },
         "protocol": ferrite_console_core::link::PROTOCOL,
@@ -372,6 +372,26 @@ pub fn dtmf_record(m: &str) -> Result<Vec<u8>, JsError> {
 #[wasm_bindgen]
 pub fn dtmf_from_record(rec: &[u8]) -> Option<String> {
     lists::dtmf_from_record(rec).map(|m| json(&m))
+}
+
+/// LINK-75: a `WRITE_MANY` record of `what` 17 for a pager name (`{capcode, name}`, JSON; `null` clears the place).
+#[wasm_bindgen]
+pub fn pager_record(n: &str) -> Result<Vec<u8>, JsError> {
+    let n: Option<lists::PagerName> = from_json(n, "pager name")?;
+    Ok(lists::pager_record(n.as_ref()))
+}
+
+/// LINK-75: a `READ_MANY` record of `what` 17 as `{capcode, name}` (JSON), or undefined.
+#[wasm_bindgen]
+pub fn pager_from_record(rec: &[u8]) -> Option<String> {
+    lists::pager_from_record(rec).map(|n| json(&n))
+}
+
+/// LINK-75: why the radio would refuse a pager name (`{capcode, name}`, JSON), or undefined.
+#[wasm_bindgen]
+pub fn pager_check(n: &str) -> Result<Option<String>, JsError> {
+    let n: lists::PagerName = from_json(n, "pager name")?;
+    Ok(lists::check_pager(&n))
 }
 
 /// TEXT-7: the factory quick messages (JSON list).
