@@ -383,7 +383,7 @@ fn pos_text(p: Option<Position>) -> String {
 /// then what it ends up holding, against what the table wants.
 /// A one-part channel or zone `WRITE` payload (what, index, offset 0, total, record) as a one-record `WRITE_MANY`
 /// body (what, then index, length, record).
-fn many_body(m: u8, p: &[u8]) -> Option<Vec<u8>> {
+pub(crate) fn many_body(m: u8, p: &[u8]) -> Option<Vec<u8>> {
     if m != msg::WRITE || p.len() < 7 || !(p[0] == what::CHANNEL || p[0] == what::ZONE) {
         return None;
     }
