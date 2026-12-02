@@ -10,6 +10,7 @@
   import SettingRows from "../components/SettingRows.svelte";
   import SettingsWriteDialog from "../components/SettingsWriteDialog.svelte";
   import { capcodeCounts, filterPages, pagerGroups, pagesOf } from "../pager";
+  import { pager as names } from "../lists.svelte";
 
   let capcode = $state<number | null>(null);
   let search = $state("");
@@ -45,6 +46,16 @@
   async function read() {
     if (dirty.size && !confirm("Read from the radio and drop the unwritten edits?")) return;
     await settings.read();
+  }
+  // DEC-24: the pager names (Decoders › Pager names) beside the capcodes, read with the page when there are none
+  $effect(() => names.ensure());
+  const nameOf = (c: number) => names.nameOf(c);
+  function nameIt(c: number) {
+    if (names.place(c) < 0) {
+      alert("All 16 pager names are taken: clear one on Pager names first.");
+      return;
+    }
+    location.hash = "#/decoders-pager-names";
   }
   const toSettings = () => document.getElementById("pager-settings")?.scrollIntoView({ behavior: "smooth", block: "start" });
 </script>
@@ -85,11 +96,17 @@
         </button>
         {#each counts as c (c.capcode)}
           <button class="cap" class:active={capcode === c.capcode} aria-pressed={capcode === c.capcode} data-capcode={c.capcode} onclick={() => (capcode = c.capcode)}>
-            <span class="num">{c.capcode}</span><span class="n">{c.count}</span>
+            <span class="num">{c.capcode}{#if nameOf(c.capcode)}<span class="cname">{nameOf(c.capcode)}</span>{/if}</span><span class="n">{c.count}</span>
           </button>
         {/each}
       </nav>
       <div class="pg-scroll">
+        {#if capcode !== null}
+          <p class="named" data-named>
+            {#if nameOf(capcode)}Capcode {capcode} is named “{nameOf(capcode)}” on the radio's pages.{:else}Capcode {capcode} has no name.{/if}
+            <button class="btn quiet" onclick={() => nameIt(capcode!)}>{nameOf(capcode) ? "Rename…" : "Name it…"}</button>
+          </p>
+        {/if}
         <table class="tbl" aria-label="Pages">
           <thead>
             <tr>
@@ -108,7 +125,8 @@
                   {#if r.unread}<span class="tag blue" title="Unread on the radio">new</span>{/if}
                 </td>
                 <td class="num">
-                  <button class="link" title="Only this capcode's pages" onclick={() => (capcode = r.id)}>{r.id}</button>
+                  <button class="link" title="Only this capcode's pages" onclick={() => (capcode = r.id)}>{nameOf(r.id) ?? r.id}</button>
+                  {#if nameOf(r.id)}<span class="dim small">{r.id}</span>{/if}
                 </td>
                 <td class="text">{r.text}</td>
                 <td class="num">{r.y}</td>
@@ -206,6 +224,23 @@
   }
   .cap .n {
     color: var(--sub);
+  }
+  .cname {
+    display: block;
+    color: var(--sub);
+    font-weight: 400;
+    font-size: 12px;
+  }
+  .named {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 8px;
+    font-size: 13px;
+  }
+  .small {
+    font-size: 11px;
+    margin-left: 4px;
   }
   .link {
     padding: 0;

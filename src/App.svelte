@@ -38,6 +38,7 @@
   import Satellites from "./lib/pages/Satellites.svelte";
   import Pictures from "./lib/pages/Pictures.svelte";
   import Pager from "./lib/pages/Pager.svelte";
+  import PagerNames from "./lib/pages/PagerNames.svelte";
   import { satellites } from "./lib/satellites.svelte";
   import { lists } from "./lib/lists.svelte";
   import { loadCore, P } from "./lib/core";
@@ -80,7 +81,10 @@
     {
       id: "decoders",
       name: "Decoders",
-      tabs: [{ id: "decoders-pager", name: "Pager" }],
+      tabs: [
+        { id: "decoders-pager", name: "Pager" },
+        { id: "decoders-pager-names", name: "Pager names" },
+      ],
     },
     { id: "satellites", name: "Satellites" },
     { id: "sstv", name: "SSTV" },
@@ -153,7 +157,7 @@
   (window as unknown as { ferrite: unknown }).ferrite = { radio, channels, library, settings, firmware, install, aprs, aprsSettings, activity, contacts, lists, migrate, satellites, debugLines, devOpts };
   /** The sidebar's "N unwritten": the edits each section holds that aren't on the radio yet. */
   const unwritten = (id: string) =>
-    id === "channels" ? channels.pending : id === "settings" ? settings.dirty.size + lists.dtmf.pending : id === "aprs" ? lists.quick.pending + lists.waypoints.pending : 0;
+    id === "channels" ? channels.pending : id === "settings" ? settings.dirty.size + lists.dtmf.pending : id === "aprs" ? lists.quick.pending + lists.waypoints.pending : id === "decoders" ? lists.pager.pending : 0;
   if (DEV_TOOLS && params.has("demo")) {
     void radio.connect("demo").then(async () => {
       for (const k of (params.get("press") ?? "").split(",").filter(Boolean)) {
@@ -277,6 +281,8 @@
         <Pictures />
       {:else if page === "decoders-pager"}
         <Pager />
+      {:else if page === "decoders-pager-names"}
+        <PagerNames />
       {/if}
     </main>
   </div>
