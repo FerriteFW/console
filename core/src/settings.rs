@@ -709,6 +709,14 @@ impl Scratch {
         self.load(&Settings { chan_only: false, ..*s });
     }
 
+    /// [`Self::load_for_menu`] for row `p`: 0 7 1 2 (the Colour theme's colour) is greyed on the radio's menu
+    /// unless the theme is Colour (DISP-18.3), but Console sets it in any theme, so its row is turned as if Colour
+    /// were on (the theme itself is put back by the caller).
+    pub(crate) fn load_for_row(&mut self, s: &Settings, p: &[u8]) {
+        let colour = p == [7, 1, 2];
+        self.load_for_menu(&Settings { theme: if colour { ferrite_ui::theme::COLOR } else { s.theme }, ..*s });
+    }
+
     pub(crate) fn settings(&self) -> Settings {
         *self.rs.app.settings()
     }
@@ -746,7 +754,7 @@ impl Scratch {
     /// The knob on the setting's menu row until it shows `want` (up, then down for a level that stopped): the
     /// settings then, or None if the menu never shows it.
     pub(crate) fn step_to(&mut self, s: &Settings, p: &[u8], name: &str, want: &str) -> Option<Settings> {
-        self.load_for_menu(s);
+        self.load_for_row(s, p);
         if !self.open_row(p) {
             return None;
         }
@@ -758,7 +766,9 @@ impl Scratch {
             for _ in 0..MANY {
                 let v = self.get(p, name).value;
                 if v == want {
-                    return Some(Settings { chan_only: s.chan_only, ..self.settings() });
+                    // 0 7 1 2 was turned as if Colour were on (`load_for_row`): the theme as it was
+                    let theme = if p == [7, 1, 2] { s.theme } else { self.settings().theme };
+                    return Some(Settings { chan_only: s.chan_only, theme, ..self.settings() });
                 }
                 self.knob(d);
                 let w = self.get(p, name).value;
@@ -809,7 +819,7 @@ impl Scratch {
     /// The values the knob steps through on this row, and whether it stops at its ends (a level). A level comes
     /// lowest first; a round list from where the knob was.
     pub(crate) fn walk(&mut self, s: &Settings, p: &[u8], name: &str) -> (Vec<String>, bool) {
-        self.load_for_menu(s);
+        self.load_for_row(s, p);
         let start = self.get(p, name).value;
         if !self.open_row(p) {
             return (vec![start], false);
@@ -1726,7 +1736,10 @@ mod tests {
         let theme = item(&v, "0 7 1 1");
         assert_eq!((theme.name.as_str(), theme.value.as_str(), theme.kind), ("Theme", "Daylight", Kind::Pick));
         assert_eq!(theme.choices, ["Dark", "Daylight", "Night red", "Cyberpunk", "Colour"]);
-        assert_eq!(item(&v, "0 7 1 2").kind, Kind::Pick);
+        // DISP-18.3: greyed on the radio's menu outside Colour, but a list here in any theme (Daylight now)
+        let colour = item(&v, "0 7 1 2");
+        assert_eq!(colour.kind, Kind::Pick);
+        assert_eq!(colour.choices, ["Phosphor", "Amber", "Aurora", "Ice", "Plasma", "Neon", "Xenon", "Sodium", "Radium"]);
         assert!(theme.changed);
         let beep = item(&v, "0 7 5 1");
         assert_eq!((beep.name.as_str(), beep.sub.as_str(), beep.value.as_str()), ("Key beep", "Sounds", "Off"));
@@ -1794,6 +1807,18 @@ mod tests {
     }
 
     /// A change: the menu's own `set`, ferrite's refusal for a value it doesn't have, text rules.
+    /// DISP-18.3: Console sets the Colour theme's colour in any theme (the radio's menu greys it outside Colour),
+    /// and the theme stays as it was.
+    #[test]
+    fn colour_is_set_in_any_theme() {
+        let rec = record_of(&changed_radio()); // Daylight
+        let new = set(&rec, "0 7 1 2", "Sodium").unwrap();
+        let s = settings_of(&new);
+        assert_eq!((s.theme, s.theme_color), (settings_of(&rec).theme, 7), "Sodium picked, the theme kept");
+        let back = set(&new, "0 7 1 2", "Phosphor").unwrap();
+        assert_eq!(settings_of(&back).theme_color, 0);
+    }
+
     #[test]
     fn set_and_diff() {
         let rec = record_of(&changed_radio());
