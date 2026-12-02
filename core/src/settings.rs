@@ -1722,9 +1722,11 @@ mod tests {
                 "Owner card"
             ]
         );
-        let theme = item(&v, "0 7 1");
+        // DISP-18.2 (ferrite#381): 0 7 1 is a list, Theme (with Colour) and the colour Colour uses
+        let theme = item(&v, "0 7 1 1");
         assert_eq!((theme.name.as_str(), theme.value.as_str(), theme.kind), ("Theme", "Daylight", Kind::Pick));
-        assert_eq!(theme.choices, ["Dark", "Daylight", "Night red", "Cyberpunk"]);
+        assert_eq!(theme.choices, ["Dark", "Daylight", "Night red", "Cyberpunk", "Colour"]);
+        assert_eq!(item(&v, "0 7 1 2").kind, Kind::Pick);
         assert!(theme.changed);
         let beep = item(&v, "0 7 5 1");
         assert_eq!((beep.name.as_str(), beep.sub.as_str(), beep.value.as_str()), ("Key beep", "Sounds", "Off"));
@@ -1801,7 +1803,7 @@ mod tests {
         let d = diff(&rec, &new);
         let got: Vec<(&str, &str, &str)> =
             d.iter().map(|c| (c.path.as_str(), c.from.as_str(), c.to.as_str())).collect();
-        assert_eq!(got, [("0 7 1", "Daylight", "Cyberpunk"), ("0 7 5 1", "Off", "On")]);
+        assert_eq!(got, [("0 7 1 1", "Daylight", "Cyberpunk"), ("0 7 5 1", "Off", "On")]);
         // DISP-23: night red keeps its own brightness, and the menu shows it: the diff says what 0 7 4 2 will show.
         let night = set(&rec, "0 7 1", "Night red").unwrap();
         assert!(diff(&rec, &night).iter().any(|c| c.path == "0 7 4 2" && c.to == "3"));
@@ -1875,7 +1877,7 @@ mod tests {
         let text = backup(&rec, "2026-10-20T12:00:00Z", BTreeMap::from([("callsign".into(), "N0CALL".into())]));
         let (back, b) = restore(&text).unwrap();
         assert_eq!(back, rec);
-        assert_eq!(b.settings.get("0 7 1 Theme").map(String::as_str), Some("Daylight"));
+        assert_eq!(b.settings.get("0 7 1 1 Theme").map(String::as_str), Some("Daylight"));
         assert!(restore("{}").is_err());
         assert!(restore(&text.replace(BACKUP_FORMAT, "ferrite-console-channels")).is_err());
     }
