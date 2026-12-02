@@ -3,22 +3,30 @@
   // connected (history.svelte.ts): one small chart a measure, only those the station sends.
   import { history, type Sample } from "../history.svelte";
   import LineChart from "./LineChart.svelte";
+  import { altIn, aprs, rainIn, speedIn, tempIn } from "../aprs.svelte";
 
   let { call }: { call: string } = $props();
 
-  const SERIES: { k: keyof Sample; title: string; unit: string; digits?: number }[] = [
-    { k: "speed", title: "Speed", unit: "km/h" },
-    { k: "alt", title: "Altitude", unit: "m" },
-    { k: "temp", title: "Temperature", unit: "°C", digits: 1 },
-    { k: "wind", title: "Wind", unit: "km/h", digits: 1 },
-    { k: "gust", title: "Gusts", unit: "km/h", digits: 1 },
-    { k: "hum", title: "Humidity", unit: "%" },
-    { k: "hpa", title: "Pressure", unit: "hPa", digits: 1 },
-    { k: "rain", title: "Rain, last hour", unit: "mm", digits: 1 },
+  type Conv = (v: number, units: number) => [number, string];
+  const same = (unit: string): Conv => (v) => [v, unit];
+  // console#155: in the radio's Units (0 6 4), as the radio shows them
+  const SERIES: { k: keyof Sample; title: string; conv: Conv; digits?: number }[] = [
+    { k: "speed", title: "Speed", conv: speedIn },
+    { k: "alt", title: "Altitude", conv: altIn },
+    { k: "temp", title: "Temperature", conv: tempIn, digits: 1 },
+    { k: "wind", title: "Wind", conv: speedIn, digits: 1 },
+    { k: "gust", title: "Gusts", conv: speedIn, digits: 1 },
+    { k: "hum", title: "Humidity", conv: same("%") },
+    { k: "hpa", title: "Pressure", conv: same("hPa"), digits: 1 },
+    { k: "rain", title: "Rain, last hour", conv: rainIn, digits: 1 },
   ];
   const samples = $derived(history.of(call));
   const charts = $derived(
-    SERIES.map((s) => ({ ...s, points: samples.flatMap((p) => (p[s.k] === null ? [] : [{ t: p.t, v: p[s.k] as number }])) })).filter((s) => s.points.length > 0),
+    SERIES.map((s) => ({
+      ...s,
+      unit: s.conv(0, aprs.units)[1],
+      points: samples.flatMap((p) => (p[s.k] === null ? [] : [{ t: p.t, v: s.conv(p[s.k] as number, aprs.units)[0] }])),
+    })).filter((s) => s.points.length > 0),
   );
 </script>
 

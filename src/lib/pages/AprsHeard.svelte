@@ -2,7 +2,7 @@
   // APRS › Heard stations: the radio's heard list (APRS-3, APRS-4; HEARD, LINK-44), newest first, kept current by
   // the subscription's events (LINK-46) while the page is open. Distance and bearing from the radio's own position
   // when it has one.
-  import { ago, aprs, compass, distance, when, type HeardRow } from "../aprs.svelte";
+  import { ago, aprs, compass, distance, distText, speedIn, when, type HeardRow } from "../aprs.svelte";
   import { radio } from "../radio.svelte";
   import { href, mapHref } from "../route.svelte";
   import StationGraphs from "../components/StationGraphs.svelte";
@@ -30,7 +30,7 @@
   const away = (s: HeardRow) => {
     if (!aprs.me || s.lat === null || s.lon === null) return "";
     const d = distance(aprs.me, { lat: s.lat, lon: s.lon });
-    return `${d.km < 10 ? d.km.toFixed(1) : Math.round(d.km)} km ${compass(d.deg)}`;
+    return `${distText(d.km, aprs.units)} ${compass(d.deg)}`;
   };
 </script>
 
@@ -92,7 +92,7 @@
               <td>{s.path || "direct"}</td>
               <td>
                 {s.comment}
-                {#if s.speed !== null}<span class="dim"> · {s.speed} km/h {s.course}°</span>{/if}
+                {#if s.speed !== null}{@const sp = speedIn(s.speed, aprs.units)}<span class="dim"> · {Math.round(sp[0])} {sp[1]} {s.course}°</span>{/if}
                 {#if s.alt_m !== null}<span class="dim"> · {s.alt_m} m</span>{/if}
               </td>
             </tr>

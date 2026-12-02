@@ -89,6 +89,11 @@ pub fn home_channel(rec: &[u8]) -> Option<u16> {
     settings_of(rec).home_ch.map(|n| n + 1)
 }
 
+/// GPS-16 (0 6 4): the units the radio shows distances, speeds and altitudes in: 0 metric, 1 imperial, 2 nautical.
+pub fn units(rec: &[u8]) -> u8 {
+    settings_of(rec).units
+}
+
 /// CHAN-17 (decision 347): the record with its home channel set (1-1000 as people see it, or none), for the
 /// settings write that replaces the terminal's `home` line.
 pub fn with_home(rec: &[u8], home: Option<u16>) -> Vec<u8> {

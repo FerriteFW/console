@@ -483,6 +483,8 @@ export const arrangeMoveBlock = (t: ChannelSet, home: number | null, picked: num
 
 /** CHAN-17: the home channel the settings record names (1-1000), or null. */
 export const settingsHome = (record: Uint8Array): number | null => wasm.settings_home(record) ?? null;
+/** GPS-16 (0 6 4): 0 metric, 1 imperial, 2 nautical. */
+export const settingsUnits = (record: Uint8Array): number => wasm.settings_units(record);
 /** CHAN-17 (decision 347): `record` with its home channel set (1-1000, or null for none). */
 export const settingsWithHome = (record: Uint8Array, home: number | null): Uint8Array => wasm.settings_with_home(record, home ?? undefined);
 export const settingsView = (record: Uint8Array, extras: Extras): SettingsView => JSON.parse(wasm.settings_view(record, js(extras)));

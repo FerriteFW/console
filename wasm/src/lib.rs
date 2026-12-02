@@ -665,6 +665,12 @@ pub fn settings_home(record: &[u8]) -> Option<u16> {
     settings::home_channel(record)
 }
 
+/// GPS-16 (0 6 4): the radio's units (0 metric, 1 imperial, 2 nautical).
+#[wasm_bindgen]
+pub fn settings_units(record: &[u8]) -> u8 {
+    settings::units(record)
+}
+
 /// One setting changed (`id`: "0 7 1", or a text field's name) to a value as the menu shows it: `{record,
 /// extras}`, or the radio's reason.
 #[wasm_bindgen]
