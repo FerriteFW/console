@@ -313,3 +313,10 @@ kbd {
 .dim {
   color: var(--dim);
 }
+
+/* Leaflet's panes (z-index 400) and controls (1000) stay inside the map: without this they drew over the narrow
+   view's slide-over sidebar (10), the sticky header (5) and the dialogs (20-70), seen on Windows and Android, whose
+   scrollbars or widths reach the 860 px layout sooner. */
+.leaflet-container {
+  isolation: isolate;
+}
