@@ -7,7 +7,7 @@
   import ListDetail from "../components/ListDetail.svelte";
   import { degrees, SOURCE_WORDS, waypoints, type WaypointItem } from "../lists.svelte";
   import { loadCore, parsePosition, positionView } from "../core";
-  import { aprs, compass, distance } from "../aprs.svelte";
+  import { aprs, compass, distance, distText } from "../aprs.svelte";
   import { href } from "../route.svelte";
   import { radio } from "../radio.svelte";
   import { parseGpx, toGpx } from "../gpx";
@@ -38,7 +38,7 @@
     if (!aprs.me) return "";
     const [lat, lon] = degrees(w);
     const d = distance(aprs.me, { lat, lon });
-    return `${d.km < 10 ? d.km.toFixed(1) : d.km.toFixed(0)} km ${compass(d.deg)}`;
+    return `${distText(d.km, aprs.units)} ${compass(d.deg)}`;
   };
 
   function add() {

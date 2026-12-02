@@ -2,7 +2,7 @@
 // subscription's events (LINK-46) while an APRS page is open, sending a message (MSG_SEND: LINK-45), and the radio's
 // own position for distances (its GPS fix, else its fixed position). Ages become times when they arrive.
 import { history } from "./history.svelte";
-import { parsePlace, type AprsEvent, type Message, type Station } from "./core";
+import { P, parsePlace, settingsUnits, type AprsEvent, type Message, type Station } from "./core";
 import { RadioError } from "./link";
 import { radioPlace } from "./radioplace";
 import { radio } from "./radio.svelte";
@@ -24,6 +24,8 @@ export function distance(a: { lat: number; lon: number }, b: { lat: number; lon:
   const x = Math.cos(f1) * Math.sin(f2) - Math.sin(f1) * Math.cos(f2) * Math.cos(dl);
   return { km, deg: ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360 };
 }
+
+export { altIn, distText, rainIn, speedIn, tempIn } from "./units";
 
 export const compass = (deg: number) => ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(deg / 45) % 8];
 
@@ -59,6 +61,8 @@ class Aprs {
   heardCount = $state(0);
   messages = $state<MsgRow[]>([]);
   me = $state<Place | null>(null);
+  /** The radio's Units (0 6 4), read with the lists: 0 metric until then. */
+  units = $state(0);
   loaded = $state(false);
   busy = $state("");
   error = $state("");
@@ -113,6 +117,12 @@ class Aprs {
       this.readAt = now;
       this.events = 0;
       if (!this.me) await this.position();
+      try {
+        const rec = await link.readRecord(P.what.SETTINGS, 0);
+        if (rec) this.units = settingsUnits(rec);
+      } catch {
+        /* a radio without the record (the demo radio): metric */
+      }
     } catch (e) {
       this.error = e instanceof RadioError && e.status === 2 ? "This radio's firmware has no APRS over the link yet (LINK-44): update it." : (e as Error).message;
       this.forLink = null;

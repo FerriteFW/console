@@ -5,7 +5,7 @@
   // own position, or the browser's location when the radio has none (asked once; refused or unavailable falls back
   // to the stations). The radio's waypoints (GPS-10, as APRS › Waypoints holds them, unwritten edits too) are a layer
   // of their own, switched on and off here (remembered on this computer).
-  import { aprs, ago, compass, distance } from "../aprs.svelte";
+  import { aprs, ago, compass, distance, distText } from "../aprs.svelte";
   import { degrees, SOURCE_WORDS, waypoints } from "../lists.svelte";
   import { canLocate, here as computerHere } from "../here";
   import { radio } from "../radio.svelte";
@@ -108,7 +108,7 @@
         .addTo(m)
         .bindTooltip(esc(s.call), { permanent: placed.length <= 25, direction: "right", className: "aprs-label" })
         .bindPopup(
-          `<b>${esc(s.call)}</b> · ${esc(s.symbol_name)}<br>${esc(ago(s.at, now))}, heard ${s.times}×${d ? `<br>${d.km.toFixed(1)} km ${compass(d.deg)}` : ""}<br>${esc(s.path || "direct")}${s.comment ? `<br>${esc(s.comment)}` : ""}`,
+          `<b>${esc(s.call)}</b> · ${esc(s.symbol_name)}<br>${esc(ago(s.at, now))}, heard ${s.times}×${d ? `<br>${distText(d.km, aprs.units)} ${compass(d.deg)}` : ""}<br>${esc(s.path || "direct")}${s.comment ? `<br>${esc(s.comment)}` : ""}`,
         );
       if (s.call.toUpperCase() === focus) mk.openPopup();
       layers.push(mk);
@@ -145,7 +145,7 @@
         .addTo(m)
         .bindTooltip(esc(w.name), { permanent: wps.length <= 25, direction: "right", className: "aprs-label wp-label" })
         .bindPopup(
-          `<b>${esc(w.name)}</b> · waypoint<br>${ll[0].toFixed(5)}, ${ll[1].toFixed(5)}${d ? `<br>${d.km.toFixed(1)} km ${compass(d.deg)}` : ""}<br>${esc(SOURCE_WORDS[w.source] ?? w.source)}`,
+          `<b>${esc(w.name)}</b> · waypoint<br>${ll[0].toFixed(5)}, ${ll[1].toFixed(5)}${d ? `<br>${distText(d.km, aprs.units)} ${compass(d.deg)}` : ""}<br>${esc(SOURCE_WORDS[w.source] ?? w.source)}`,
         );
       // Decision 396: dragged, it moves (unwritten until Write)
       mk.on("dragend", () => {
