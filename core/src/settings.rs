@@ -745,8 +745,11 @@ impl Scratch {
         if !self.open_row(p) {
             return None;
         }
-        let start = self.get(p, name).value;
+        // Up, then down. A pass ends at a level's end (the value stays) or when a list that wraps comes back to
+        // where that pass began. Not where the first pass began: a level's way down from its top goes back through
+        // it, and stopping there refused every lower value (console#53: 9 couldn't go back to 8).
         for d in [1, -1] {
+            let begin = self.get(p, name).value;
             for _ in 0..MANY {
                 let v = self.get(p, name).value;
                 if v == want {
@@ -754,7 +757,7 @@ impl Scratch {
                 }
                 self.knob(d);
                 let w = self.get(p, name).value;
-                if w == v || w == start {
+                if w == v || w == begin {
                     break;
                 }
             }
@@ -1634,6 +1637,31 @@ mod tests {
 
     fn item<'a>(v: &'a View, id: &str) -> &'a Item {
         v.groups.iter().flat_map(|g| &g.items).find(|i| i.id == id).unwrap_or_else(|| panic!("{id} not in the view"))
+    }
+
+    /// console#53: every level setting goes down as well as up, from anywhere in its range (the knob's way down
+    /// from the top went back through the starting value, and stopped there).
+    #[test]
+    fn every_level_goes_down_and_up() {
+        let mut r = radio_with(Settings::DEFAULT);
+        let base = read_over_link(&mut r);
+        let levels: Vec<(String, Vec<String>)> = view(&base)
+            .groups
+            .iter()
+            .flat_map(|g| &g.items)
+            .filter(|i| i.kind == Kind::Level && i.choices.len() >= 3)
+            .map(|i| (i.id.clone(), i.choices.clone()))
+            .collect();
+        assert!(levels.iter().any(|(id, _)| id == "0 7 4 2"), "Brightness is a level");
+        for (id, c) in &levels {
+            let mid = &c[c.len() / 2];
+            let mut rec = base.clone();
+            for v in [mid, &c[0], &c[c.len() - 1], &c[c.len() - 2], mid] {
+                rec = set(&rec, id, v).unwrap_or_else(|e| panic!("{id} to {v}: {e}"));
+                let vw = view(&rec);
+                assert_eq!(&item(&vw, id).value, v, "{id}");
+            }
+        }
     }
 
     fn changed_radio() -> Settings {
