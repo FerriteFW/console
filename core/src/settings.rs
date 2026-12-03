@@ -1739,7 +1739,7 @@ mod tests {
         // DISP-18.3: greyed on the radio's menu outside Colour, but a list here in any theme (Daylight now)
         let colour = item(&v, "0 7 1 2");
         assert_eq!(colour.kind, Kind::Pick);
-        assert_eq!(colour.choices, ["Phosphor", "Amber", "Aurora", "Ice", "Plasma", "Neon", "Xenon", "Sodium", "Radium"]);
+        assert_eq!(colour.choices, ["Phosphor", "Amber", "Aurora", "Ice", "Plasma", "Neon", "Xenon", "Sodium", "Radium", "Ultraviolet"]);
         assert!(theme.changed);
         let beep = item(&v, "0 7 5 1");
         assert_eq!((beep.name.as_str(), beep.sub.as_str(), beep.value.as_str()), ("Key beep", "Sounds", "Off"));
