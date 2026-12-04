@@ -56,6 +56,9 @@ export const when = (at: number | null) =>
 
 let nextId = 1;
 
+/** A message to us by station (any case) and text: how a read on this side is remembered (LINK-52.1). */
+const readKey = (m: { peer: string; text: string }) => `${m.peer.toUpperCase()}\n${m.text}`;
+
 class Aprs {
   stations = $state<HeardRow[]>([]);
   heardCount = $state(0);
@@ -70,6 +73,9 @@ class Aprs {
   /** Events arrived since the last read (for the pages' "live" mark). */
   events = $state(0);
   private users = 0;
+  /** LINK-52.1: messages to us read in Console, kept read here when the radio's firmware can't be told (or not yet). */
+  private readHere = new Set<string>();
+  private reading = new Set<string>();
   private release: (() => void) | null = null;
   private forLink: unknown = null;
 
@@ -112,7 +118,7 @@ class Aprs {
       this.stations = h.stations.map((s) => ({ ...s, at: atOf(s.ago_s, now) })); // APRS-4: restored rows may have no time
       for (const s of this.stations) history.record(s, s.at); // decision 397
       const m = await link.msgs();
-      this.messages = m.messages.map((x) => ({ ...x, at: atOf(x.ago_s, now), id: nextId++ }));
+      this.messages = m.messages.map((x) => this.keepRead({ ...x, at: atOf(x.ago_s, now), id: nextId++ }));
       this.loaded = true;
       this.readAt = now;
       this.events = 0;
@@ -219,6 +225,34 @@ class Aprs {
       throw e;
     } finally {
       await this.refresh();
+    }
+  }
+
+  /** A message to us read here stays read in a list read again from a radio that couldn't be told (LINK-52.1). */
+  private keepRead(m: MsgRow): MsgRow {
+    return m.inbound && m.state === "unread" && this.readHere.has(readKey(m)) ? { ...m, state: "read", state_n: 1 } : m;
+  }
+
+  /**
+   * LINK-52.1 (decision 540, #262): a conversation opened: its messages to us are read here at once, and on the radio
+   * by MSG_READ (with their log entries, as opening them there does; the events then tell every other app). Firmware
+   * from before it answers `unknown type`: they stay read on Console's side only, with no error shown.
+   */
+  async markRead(peer: string): Promise<void> {
+    const key = peer.toUpperCase();
+    const unread = this.messages.filter((m) => m.inbound && m.state === "unread" && m.peer.toUpperCase() === key);
+    if (!unread.length) return;
+    for (const m of unread) this.readHere.add(readKey(m));
+    this.messages = this.messages.map((m) => this.keepRead(m));
+    const link = radio.connectedLink;
+    if (!link || this.reading.has(key)) return;
+    this.reading.add(key);
+    try {
+      await link.msgRead(peer);
+    } catch {
+      /* firmware from before LINK-52.1, or the link went: read here only */
+    } finally {
+      this.reading.delete(key);
     }
   }
 

@@ -110,7 +110,7 @@ pub fn protocol() -> String {
                  "DELETE": msg::DELETE, "BEGIN": msg::BEGIN, "END": msg::END, "SLOT": msg::SLOT, "BAUD": msg::BAUD,
                  "REBOOT": msg::REBOOT, "KEY": msg::KEY, "CMD": msg::CMD, "MORE": msg::MORE, "UI": msg::UI, "READ_MANY": msg::READ_MANY, "WRITE_MANY": msg::WRITE_MANY, "USED": msg::USED,
                  "LOG_READ": msg::LOG_READ, "SUBSCRIBE": msg::SUBSCRIBE, "EVENT": msg::EVENT, "HEARD": msg::HEARD, "MSGS": msg::MSGS, "MSG_SEND": msg::MSG_SEND, "MSG_STOP": msg::MSG_STOP,
-                 "MSG_DELETE": msg::MSG_DELETE, "AUDIO": msg::AUDIO, "AUDIO_DATA": msg::AUDIO_DATA,
+                 "MSG_DELETE": msg::MSG_DELETE, "MSG_READ": aprs::MSG_READ, "AUDIO": msg::AUDIO, "AUDIO_DATA": msg::AUDIO_DATA,
                  "DATA_READ": msg::DATA_READ, "DATA_WRITE": msg::DATA_WRITE, "CLOCK": msg::CLOCK, "STATE": msg::STATE, "TUNE": msg::TUNE, "BEACON": msg::BEACON, "SSB_WRITE": msg::SSB_WRITE },
         "data": { "READ": ferrite_console_core::link::data::READ, "CRC": ferrite_console_core::link::data::CRC,
                   "READ_MAX": ferrite_console_core::link::data::READ_MAX, "SECTOR": ferrite_console_core::link::data::SECTOR },
@@ -1351,6 +1351,12 @@ pub fn parse_event(payload: &[u8]) -> String {
 #[wasm_bindgen]
 pub fn msg_send_payload(to: &str, text: &str) -> Result<Vec<u8>, JsError> {
     aprs::msg_send_payload(to, text).map_err(|e| JsError::new(&e))
+}
+
+/// LINK-52.1: `MSG_READ`'s payload: the station whose messages to us are read (empty: every station).
+#[wasm_bindgen]
+pub fn msg_read_payload(peer: &str) -> Vec<u8> {
+    aprs::msg_read_payload(peer)
 }
 
 /// LINK-52: `MSG_DELETE`'s payload for one message as `MSGS` listed it.

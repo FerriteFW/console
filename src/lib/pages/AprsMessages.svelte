@@ -3,7 +3,8 @@
   // kept current by events (LINK-46). Compose queues one on the radio (MSG_SEND, LINK-45), which sends it by its own
   // rules: now if APRS mode is on, else when it is turned on. States follow from the radio (pending, retrying,
   // acked, failed, rejected, cancelled); one still being tried can be stopped (LINK-49, APRS-13.1). Any one can be
-  // deleted on the radio (LINK-52), after an in-page "Delete?" on that message.
+  // deleted on the radio (LINK-52), after an in-page "Delete?" on that message. Opening a conversation reads its
+  // messages to you, on the radio too (MSG_READ, LINK-52.1).
   import { ago, aprs, when, type MsgRow } from "../aprs.svelte";
   import { radio } from "../radio.svelte";
   import { route } from "../route.svelte";
@@ -40,6 +41,10 @@
 
   const threads = $derived(aprs.threads);
   const open = $derived(threads.find((t) => t.peer === peer) ?? null);
+  // LINK-52.1: an open conversation's messages to you are read, on the radio too (one arriving while it's open as well)
+  $effect(() => {
+    if (open && open.unread > 0) void aprs.markRead(open.peer);
+  });
 
   // console#56: the newest message stays in view. Opening a conversation scrolls to its end; a new message
   // follows it while the list is at (or near) the bottom, and leaves you be once you've scrolled up to read.

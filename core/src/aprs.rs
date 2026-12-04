@@ -202,6 +202,19 @@ pub fn msg_delete_payload(inbound: bool, peer: &str, text: &str) -> Vec<u8> {
     p
 }
 
+/// `MSG_READ` (LINK-52.1, decision 540): Console's own copy of the type until ferrite main's `link::msg` has it
+/// (Console builds against ferrite main). A radio from before it answers `unknown type`.
+pub const MSG_READ: u8 = 0x5A;
+
+/// `MSG_READ`'s payload (LINK-52.1): the station (length, text, up to 9; empty: every station). The radio reads every
+/// unread message to us from it, in any case.
+pub fn msg_read_payload(peer: &str) -> Vec<u8> {
+    let peer = &peer.as_bytes()[..peer.len().min(9)];
+    let mut p = vec![peer.len() as u8];
+    p.extend_from_slice(peer);
+    p
+}
+
 /// `SUBSCRIBE`'s payload (LINK-46): the mask, the UI's least gap (100 ms units; 0 the radio's default), and the
 /// renew flag (a keepalive, changing nothing).
 /// `texts`: the Live View with the screen as drawn (LINK-19.5), from a radio that says so in `HELLO`.
@@ -280,6 +293,15 @@ pub(crate) mod tests {
     fn delete_payload() {
         assert_eq!(msg_delete_payload(true, "VE3KPW-9", "Hi"), b"\x01\x08VE3KPW-9\x02Hi");
         assert_eq!(msg_delete_payload(false, "VA3RTX", "")[..2], [0, 6]);
+    }
+
+    /// LINK-52.1: MSG_READ names the station only (length, text); empty reads every station; the radio answers how
+    /// many it read, or `unknown type` before 0.9.11.
+    #[test]
+    fn msg_read_payloads() {
+        assert_eq!(MSG_READ, 0x5A);
+        assert_eq!(msg_read_payload("VE3KPW-9"), b"\x08VE3KPW-9");
+        assert_eq!(msg_read_payload(""), [0]);
     }
 
     /// APRS-13.1, LINK-49: a cancelled message (state 7) reads as "cancelled"; MSG_STOP's payload is MSG_SEND's.

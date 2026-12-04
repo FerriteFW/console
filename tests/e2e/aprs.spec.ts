@@ -153,6 +153,28 @@ test("messages: one deleted on the radio (MSG_DELETE, LINK-52) after an in-page 
   await expect(page.getByRole("note")).toContainText("Deleted from the radio.");
 });
 
+test("messages: opening a conversation reads its messages to you, on the radio too (MSG_READ, LINK-52.1)", async ({ page }) => {
+  await openConsole(page, "aprs-messages");
+  await connect(page);
+  await loaded(page);
+  if (onRadio()) return; // a radio's messages are its owner's
+  const thread = page.getByRole("navigation", { name: "Conversations" }).locator('[data-peer="VE3KPW-9"]');
+  const unread = () => state(page, (f) => f.aprs.messages.filter((m: any) => m.inbound && m.state === "unread" && m.peer === "VE3KPW-9").length as number);
+  expect(await unread()).toBeGreaterThan(0);
+  await expect(thread.locator(".tag")).toHaveCount(1);
+  await thread.click();
+  await expect.poll(unread).toBe(0);
+  await expect(thread.locator(".tag")).toHaveCount(0);
+  const conv = page.getByRole("region", { name: "Conversation with VE3KPW-9" });
+  await expect(conv.locator('li[data-state="unread"]')).toHaveCount(0);
+  // No error either way: firmware from before LINK-52.1 answers `unknown type` and it stays read here only.
+  await expect(page.locator(".pg-banner")).toHaveCount(0);
+  // Read again from the radio, it stays read (the radio's own state, or Console's on older firmware).
+  await page.getByRole("button", { name: "Refresh" }).click();
+  await loaded(page);
+  await expect.poll(unread).toBe(0);
+});
+
 test("Live View: APRS mode's large card shows the counts (heard, /hr) and the stations heard", async ({ page }, info) => {
   test.skip(onRadio(), "APRS mode is switched on: the simulator only");
   await openConsole(page, "live");
