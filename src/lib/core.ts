@@ -85,7 +85,7 @@ export type Timing = {
   hold_for_long_ms: number;
 };
 export type Protocol = {
-  msg: Record<"HELLO" | "INFO" | "AUTH" | "READ" | "WRITE" | "DELETE" | "BEGIN" | "END" | "SLOT" | "BAUD" | "REBOOT" | "KEY" | "CMD" | "MORE" | "UI" | "READ_MANY" | "WRITE_MANY" | "USED" | "LOG_READ" | "SUBSCRIBE" | "EVENT" | "HEARD" | "MSGS" | "MSG_SEND" | "MSG_STOP" | "MSG_DELETE" | "AUDIO" | "AUDIO_DATA" | "DATA_READ" | "DATA_WRITE" | "CLOCK" | "STATE" | "TUNE" | "BEACON" | "SSB_WRITE", number>;
+  msg: Record<"HELLO" | "INFO" | "AUTH" | "READ" | "WRITE" | "DELETE" | "BEGIN" | "END" | "SLOT" | "BAUD" | "REBOOT" | "KEY" | "CMD" | "MORE" | "UI" | "READ_MANY" | "WRITE_MANY" | "USED" | "LOG_READ" | "SUBSCRIBE" | "EVENT" | "HEARD" | "MSGS" | "MSG_SEND" | "MSG_STOP" | "MSG_DELETE" | "MSG_READ" | "AUDIO" | "AUDIO_DATA" | "DATA_READ" | "DATA_WRITE" | "CLOCK" | "STATE" | "TUNE" | "BEACON" | "SSB_WRITE", number>;
   /** LINK-59: `DATA_READ`'s ops and its most bytes, and the erase unit. */
   data: { READ: number; CRC: number; READ_MAX: number; SECTOR: number };
   what: Record<"SETTINGS" | "CHANNEL" | "ZONE" | "PRESET" | "APRS" | "POSITION" | "QUICK" | "WAYPOINT" | "DTMF" | "PRESET_SKIPS" | "SAT" | "SAT_INFO" | "RADIO" | "ACARS_OWN" | "PAGER_NAME", number>;
@@ -709,6 +709,8 @@ export const tunePayload = (slot: number, op: TuneOp, value: number): Uint8Array
 export const msgSendPayload = (to: string, text: string): Uint8Array => wasm.msg_send_payload(to, text);
 /** LINK-52: MSG_DELETE's payload for one message as MSGS listed it (its direction, station and text). */
 export const msgDeletePayload = (inbound: boolean, peer: string, text: string): Uint8Array => wasm.msg_delete_payload(inbound, peer, text);
+/** LINK-52.1: MSG_READ's payload, the station whose messages to us are read ("": every station). */
+export const msgReadPayload = (peer: string): Uint8Array => wasm.msg_read_payload(peer);
 export const subscribePayload = (mask: number, gap: number, renew: boolean, texts = false): Uint8Array =>
   wasm.subscribe_payload(mask, gap, renew, texts);
 

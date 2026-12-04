@@ -12,6 +12,7 @@ import {
   knobPayloads,
   logReadPayload,
   msgDeletePayload,
+  msgReadPayload,
   msgSendPayload,
   parseHeard,
   parseHello,
@@ -1093,6 +1094,15 @@ export class Link {
    */
   async msgDelete(inbound: boolean, peer: string, text: string): Promise<void> {
     await this.ok(P.msg.MSG_DELETE, msgDeletePayload(inbound, peer, text));
+  }
+
+  /**
+   * LINK-52.1 (decision 540): every unread message to us from `peer` (any case; "" every station) read on the radio,
+   * with its log entry, as opening it there does. How many were read. Firmware from before it answers `unknown type`.
+   */
+  async msgRead(peer: string): Promise<number> {
+    const rest = await this.ok(P.msg.MSG_READ, msgReadPayload(peer));
+    return rest[0] ?? 0;
   }
 
   /**
