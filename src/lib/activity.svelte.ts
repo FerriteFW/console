@@ -2,8 +2,9 @@
 // from its age at the read (the radio's clock may have no date; a time it doesn't know stays unknown, INBOX-6.1);
 // then, from a radio that has them (HELLO caps 128), each new event as it is logged (SUBSCRIBE's mask 8, LINK-57)
 // while the Event Log, Decoders › Pager or the Live View's panel is open. Filters and the CSV are the page's and the core's.
+// A long page (DEC-4.5) is several records: `shown` has it as one row with its whole text, its parts dropped.
 import { atOf } from "./aprs.svelte";
-import { logCsv, P, type AprsEvent, type LogRecord } from "./core";
+import { logCsv, logJoined, P, type AprsEvent, type LogRecord } from "./core";
 import { download, stamp } from "./channels.svelte";
 import { RadioError } from "./link";
 import { radio } from "./radio.svelte";
@@ -12,6 +13,9 @@ export type LogRow = LogRecord & { at: number | null };
 
 class Activity {
   rows = $state<LogRow[]>([]);
+  /** The rows as pages show them (DEC-4.5): each long page one row with its whole text; its parts, or parts whose
+   *  first record is gone, not at all. Records from firmware without long pages come through as they are. */
+  shown = $derived.by(() => joinRows(this.rows));
   held = $state(0);
   busy = $state("");
   error = $state("");
@@ -62,7 +66,7 @@ class Activity {
     }
     this.rows = [{ ...r, at: atOf(r.ago_s, Date.now()) }, ...this.rows];
     this.held++;
-    this.live++;
+    if (!r.part) this.live++; // DEC-4.5: a long page's part is no new event of its own
   }
 
   ensure() {
@@ -99,6 +103,13 @@ class Activity {
     const who = (radio.info?.callsign || "radio").replace(/[^A-Za-z0-9-]/g, "");
     void download(`ferrite-${who}-${stamp()}-${what}.csv`, logCsv(strip, times), "text/csv").catch((e) => console.error(`${what} CSV:`, e));
   }
+}
+
+/** DEC-4.5: the rows with each long page joined into its first record and the parts dropped (the core's join). */
+export function joinRows(rows: LogRow[]): LogRow[] {
+  if (!rows.some((r) => r.long || r.part)) return rows;
+  const texts = logJoined(rows.map(({ at: _at, ...r }) => r));
+  return rows.flatMap((r, i) => (texts[i] === null ? [] : [texts[i] === r.text ? r : { ...r, text: texts[i] }]));
 }
 
 export const activity = new Activity();

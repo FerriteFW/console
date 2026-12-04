@@ -4,6 +4,18 @@
 use crate::aprs::Rd;
 use ferrite_core::link::{LOG_FIXED, LOG_POS, LOG_UNREAD};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+
+/// DEC-4.5 (LINK-42): the flags of a long page's records. Ferrite's own constants (`ferrite_core::link`) once the
+/// firmware that sends them is what Console builds against; old firmware never sets them.
+/// A long page's first record: its text goes on in later records.
+pub const LOG_LONG: u8 = 4;
+/// A long page's later part; its number, 1 to 3, in bits 4-5 ([`LOG_PART_SHIFT`]).
+pub const LOG_PART: u8 = 8;
+/// Where a [`LOG_PART`] record's part number sits in the flags.
+pub const LOG_PART_SHIFT: u8 = 4;
+/// DEC-4.5: how many newer records a long page's parts are looked for in (the radio's own window).
+const PART_LOOK: u32 = 8;
 
 /// INBOX-6.1: the `ago_s` of a record whose time the radio doesn't know (stored before a restart without GPS
 /// time): `ferrite_app::data::AGO_UNKNOWN`, sent as it is. The page shows "Before restart"; the CSV leaves the time
@@ -35,6 +47,12 @@ pub struct Record {
     pub text: String,
     /// The ID, x and y as words for its source ("capcode 1234567, 1200 baud"), empty when they say nothing.
     pub detail: String,
+    /// DEC-4.5: a long page's first record ([`LOG_LONG`]): its parts' text follows in newer records.
+    #[serde(default)]
+    pub long: bool,
+    /// DEC-4.5: a long page's later part, 1 to 3 ([`LOG_PART`]); 0 for every other record.
+    #[serde(default)]
+    pub part: u8,
 }
 
 /// `LOG_READ`'s answer: the next sequence number, the records held, and these (newest first).
@@ -101,7 +119,50 @@ pub(crate) fn record(r: &mut Rd) -> Option<Record> {
         name,
         text,
         detail: detail(src, id, x, y),
+        long: flags & LOG_LONG != 0,
+        part: if flags & LOG_PART != 0 { (flags >> LOG_PART_SHIFT) & 3 } else { 0 },
     })
+}
+
+/// DEC-4.5: what each record shows as, in the same order: `None` for a long page's later part (never a row of its
+/// own, joined or orphaned), else its text, a long page's first record's with its parts' joined on. The parts are
+/// the next [`PART_LOOK`] newer records' from the same capcode, numbered 1, 2, 3 in turn: the join stops at a
+/// missing part or at another page from that capcode. Records from old firmware (no flags) keep their own text.
+pub fn joined(records: &[Record]) -> Vec<Option<String>> {
+    let pager = SOURCES[1];
+    let by_seq: HashMap<u32, &Record> = records.iter().map(|r| (r.seq, r)).collect();
+    records
+        .iter()
+        .map(|head| {
+            if head.part != 0 {
+                return None;
+            }
+            let mut text = head.text.clone();
+            if head.long && head.source == pager {
+                let mut want = 1;
+                for s in (1..=PART_LOOK).filter_map(|k| head.seq.checked_add(k)) {
+                    let Some(e) = by_seq.get(&s) else { continue };
+                    if e.source != pager || e.id != head.id {
+                        continue; // another event in between
+                    }
+                    if e.part != want {
+                        break; // a page of its own, or a part out of turn
+                    }
+                    text.push_str(&e.text);
+                    want += 1;
+                    if want > 3 {
+                        break;
+                    }
+                }
+            }
+            Some(text)
+        })
+        .collect()
+}
+
+/// DEC-4.5: the rows to show: each long page as one record with its whole text, the parts dropped.
+pub fn join(records: &[Record]) -> Vec<Record> {
+    records.iter().zip(joined(records)).filter_map(|(r, t)| t.map(|text| Record { text, ..r.clone() })).collect()
 }
 
 pub fn parse_page(rest: &[u8]) -> Option<Page> {
@@ -195,6 +256,8 @@ mod tests {
             name: "VA3RTX".into(),
             text: "Net, \"8 pm\"".into(),
             detail: String::new(),
+            long: false,
+            part: 0,
         };
         let c = csv(&[r], &["t".into()]);
         assert!(c.contains("\"Net, \"\"8 pm\"\"\""), "{c}");
@@ -222,5 +285,98 @@ mod tests {
         assert_eq!(page.records[0].ago_s, AGO_UNKNOWN);
         assert_eq!((page.records[0].lat, page.records[0].lon), (Some(45.4), Some(-75.7)));
         assert!(csv(&page.records, &["".into()]).lines().nth(1).unwrap().starts_with(",4,APRS"));
+    }
+
+    fn page(seq: u32, id: u32, flags: u8, text: &str) -> Record {
+        let mut p = vec![];
+        p.extend((seq + 1).to_le_bytes());
+        p.extend(1u16.to_le_bytes());
+        p.push(1);
+        p.extend(seq.to_le_bytes());
+        p.extend(60u32.to_le_bytes());
+        p.extend([1, 2, flags]); // Pager, slot C
+        p.extend(43_962_500u32.to_le_bytes());
+        p.extend(id.to_le_bytes());
+        p.extend(1200u16.to_le_bytes());
+        p.extend(3u16.to_le_bytes());
+        p.push(0); // no name
+        p.push(text.len() as u8);
+        p.extend(text.as_bytes());
+        parse_page(&p).unwrap().records.remove(0)
+    }
+
+    fn other(seq: u32) -> Record {
+        Record { seq, source: "APRS".into(), id: 0, text: "Net at 8".into(), ..page(seq, 0, 0, "") }
+    }
+
+    fn chunk(c: char) -> String {
+        std::iter::repeat_n(c, 64).collect()
+    }
+
+    /// DEC-4.5: the flags parse into `long` and `part`; a page of 64 characters is a row of its own, as from old
+    /// firmware.
+    #[test]
+    fn long_page_flags_parse() {
+        let head = page(10, 1234, LOG_UNREAD | LOG_LONG, "a");
+        assert!(head.long && head.unread && head.part == 0);
+        let p = page(11, 1234, LOG_PART | 2 << LOG_PART_SHIFT, "b");
+        assert!(!p.long && !p.unread && p.part == 2);
+        let one = page(12, 1234, LOG_UNREAD, &chunk('x'));
+        assert_eq!(join(std::slice::from_ref(&one)), vec![one.clone()]);
+    }
+
+    /// DEC-4.5: a three-part page (four records) with another event between its parts is one row with the whole
+    /// text, newest first as the log; the other event stays.
+    #[test]
+    fn long_page_joins_across_other_events() {
+        let recs = vec![
+            page(15, 1234, LOG_PART | 3 << LOG_PART_SHIFT, "dd"),
+            page(14, 1234, LOG_PART | 2 << LOG_PART_SHIFT, &chunk('c')),
+            other(13),
+            page(12, 1234, LOG_PART | 1 << LOG_PART_SHIFT, &chunk('b')),
+            page(11, 1234, LOG_UNREAD | LOG_LONG, &chunk('a')),
+        ];
+        let rows = join(&recs);
+        assert_eq!(rows.iter().map(|r| r.seq).collect::<Vec<_>>(), [13, 11]);
+        assert_eq!(rows[1].text, format!("{}{}{}dd", chunk('a'), chunk('b'), chunk('c')));
+        assert_eq!(rows[1].text.len(), 194);
+        assert!(rows[1].unread);
+        assert_eq!(rows[0], recs[2]);
+    }
+
+    /// DEC-4.5: a missing part 2 stops the join (part 3 isn't added after it); a page of its own from the same
+    /// capcode stops it too.
+    #[test]
+    fn long_page_stops_at_a_gap() {
+        let recs = vec![
+            page(13, 1234, LOG_PART | 3 << LOG_PART_SHIFT, "c"),
+            page(12, 1234, LOG_PART | 1 << LOG_PART_SHIFT, "b"),
+            page(11, 1234, LOG_LONG, "a"),
+        ];
+        assert_eq!(join(&recs).iter().map(|r| r.text.as_str()).collect::<Vec<_>>(), ["ab"]);
+        let recs = vec![
+            page(13, 1234, LOG_PART | 1 << LOG_PART_SHIFT, "x"),
+            page(12, 1234, LOG_LONG, "new"),
+            page(11, 1234, LOG_LONG, "old"),
+        ];
+        assert_eq!(join(&recs).iter().map(|r| r.text.as_str()).collect::<Vec<_>>(), ["newx", "old"]);
+    }
+
+    /// DEC-4.5: parts whose first record is gone (the log wrapped) show nowhere; parts further than eight
+    /// records on aren't joined.
+    #[test]
+    fn orphan_parts_hidden() {
+        let recs = vec![other(14), page(13, 1234, LOG_PART | 2 << LOG_PART_SHIFT, "c"), page(12, 1234, LOG_PART | 1 << LOG_PART_SHIFT, "b")];
+        assert_eq!(join(&recs).iter().map(|r| r.seq).collect::<Vec<_>>(), [14]);
+        let recs = vec![page(20, 1234, LOG_PART | 1 << LOG_PART_SHIFT, "far"), page(11, 1234, LOG_LONG, "a")];
+        assert_eq!(join(&recs).iter().map(|r| r.text.as_str()).collect::<Vec<_>>(), ["a"]);
+    }
+
+    /// Old firmware sets no long-page flags: every record shows as it came, pages from one capcode included.
+    #[test]
+    fn records_without_flags_unchanged() {
+        let recs = vec![page(3, 1234, 0, "two"), other(2), page(1, 1234, LOG_UNREAD, "one")];
+        assert_eq!(join(&recs), recs);
+        assert_eq!(joined(&recs), [Some("two".into()), Some("Net at 8".into()), Some("one".into())]);
     }
 }

@@ -23,10 +23,10 @@
     return () => clearInterval(t);
   });
 
-  const sources = $derived([...new Set(activity.rows.map((r) => r.source))].sort());
+  const sources = $derived([...new Set(activity.shown.map((r) => r.source))].sort());
   const rows = $derived.by(() => {
     const q = search.trim().toLowerCase();
-    return activity.rows.filter(
+    return activity.shown.filter(
       (r: LogRow) => (source === "all" || r.source === source) && (!q || `${r.name} ${r.text} ${r.detail} ${r.mhz}`.toLowerCase().includes(q)),
     );
   });
@@ -54,7 +54,7 @@
       <span>{activity.busy}…</span>
     {:else if activity.readAt}
       <span>
-        {activity.rows.length} of {activity.held} records, read {ago(activity.readAt, now)}{activity.live ? ` · ${activity.live} new since` : ""}{rows.length !== activity.rows.length ? ` · ${rows.length} shown` : ""}{live ? " · live" : ""}.
+        {activity.rows.length} of {activity.held} records, read {ago(activity.readAt, now)}{activity.live ? ` · ${activity.live} new since` : ""}{rows.length !== activity.shown.length ? ` · ${rows.length} shown` : ""}{live ? " · live" : ""}.
         Times are this computer's, from each record's age.
       </span>
     {:else if connected}
@@ -101,7 +101,7 @@
               </td>
             </tr>
           {:else}
-            <tr><td colspan="7" class="empty">{activity.rows.length ? "No record matches." : "The log is empty."}</td></tr>
+            <tr><td colspan="7" class="empty">{activity.shown.length ? "No record matches." : "The log is empty."}</td></tr>
           {/each}
         </tbody>
       </table>

@@ -19,7 +19,11 @@ test("event log: the radio's records, newest first, by source, to CSV", async ({
   // each dated from its age at the read: within a few seconds of now - age
   const now = Date.now();
   for (const r of rows) expect(Math.abs(now - r.ago_s * 1000 - r.at)).toBeLessThan(60_000);
-  await expect(events(page)).toHaveCount(rows.length);
+  // DEC-4.5: a long page's parts are no rows of their own (the sample log has none: the rows are the records)
+  const shown = await state(page, (f) => f.activity.shown as { seq: number; source: string; part?: number }[]);
+  expect(shown.some((r) => r.part)).toBe(false);
+  if (!onRadio()) expect(shown.length).toBe(rows.length);
+  await expect(events(page)).toHaveCount(shown.length);
   await shot(page, info, "activity-01-all");
 
   if (!onRadio()) {
@@ -27,7 +31,7 @@ test("event log: the radio's records, newest first, by source, to CSV", async ({
     const sources = new Set(rows.map((r) => r.source));
     for (const s of ["APRS", "Pager", "SAME"]) expect(sources).toContain(s);
     await page.getByLabel("Source").selectOption("Pager");
-    const pager = rows.filter((r) => r.source === "Pager").length;
+    const pager = shown.filter((r) => r.source === "Pager").length;
     await expect(events(page)).toHaveCount(pager);
     await expect(events(page).first()).toContainText("capcode");
     await shot(page, info, "activity-02-pager");
@@ -39,7 +43,7 @@ test("event log: the radio's records, newest first, by source, to CSV", async ({
   expect(dl.suggestedFilename()).toMatch(/^ferrite-.*-event-log\.csv$/);
   const csv = readFileSync(await dl.path(), "utf8").trim().split(/\r?\n/);
   expect(csv[0]).toMatch(/^time,seq,source,slot,frequency_mhz,name,text/);
-  expect(csv.length).toBe(rows.length + 1);
+  expect(csv.length).toBe(shown.length + 1);
 
   // a position goes to the map
   const withPos = rows.find((r) => r.lat !== null);

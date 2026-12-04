@@ -12,7 +12,7 @@ test("decoders › pager: the pages, by capcode, to CSV, and the pager's setting
   await expect(page.getByRole("tab", { name: "Pager", exact: true })).toHaveAttribute("aria-selected", "true");
   await connect(page);
   await expect.poll(() => state(page, (f) => f.activity.readAt as number), { timeout: 20_000 }).toBeGreaterThan(0);
-  const all = await state(page, (f) => f.activity.rows as { seq: number; source: string; id: number }[]);
+  const all = await state(page, (f) => f.activity.shown as { seq: number; source: string; id: number }[]); // DEC-4.5: long pages joined
   const pager = all.filter((r) => r.source === "Pager");
   await expect(pages(page)).toHaveCount(pager.length);
   if (!onRadio()) expect(pager.length, "the simulator's sample log has pages").toBeGreaterThan(0);
