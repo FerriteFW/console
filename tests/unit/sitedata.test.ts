@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { createZip } from "../../src/lib/zip.ts";
-import { MODE_UNKNOWN, SiteData, decodeTile, gridSquare, sha256Hex, tileSites, tilesFor, type Store, type TopIndex } from "../../src/lib/sitedata.ts";
+import { LICENSED_SOURCES, MODE_UNKNOWN, SOURCE_CREDITS, SOURCE_NAMES, SiteData, decodeTile, gridSquare, sha256Hex, tileSites, tilesFor, type Store, type TopIndex } from "../../src/lib/sitedata.ts";
 
 const FIX = new URL("../e2e/fixtures/sitedata/", import.meta.url);
 const BASE = "https://data.test";
@@ -24,6 +24,20 @@ test("decode: running sums from 0; degrees, half kHz, modes, mobile, categories"
   assert.deepEqual([...decodeTile({ n: ["x"], c: [0], a: [1], o: [1], f: [1], m: [3] }).k], [0]);
   assert.throws(() => decodeTile({ n: ["x"], c: [0], a: [1], o: [1], f: [1], k: [0, 1] }), /column k/);
   assert.throws(() => decodeTile({ n: [], c: [0, 0], a: [1], o: [1, 1], f: [1, 1], m: [0, 0] }), /column a/);
+});
+
+test("sources: Canada, the US and Australia are Licensed's sub-filters, each named and credited", () => {
+  assert.deepEqual(LICENSED_SOURCES.map((x) => [x.src, x.label]), [["tafl", "Canada"], ["fcc", "US"], ["acma", "Australia"]]);
+  for (const { src, label } of LICENSED_SOURCES) {
+    assert.equal(SOURCE_NAMES[src], label);
+    assert.ok(SOURCE_CREDITS[src], src);
+  }
+  // The licences' own words, in full on Near me's data line.
+  assert.match(SOURCE_CREDITS.tafl, /Open Government Licence – Canada/);
+  assert.equal(SOURCE_CREDITS.acma, "Based on Australian Communications and Media Authority information");
+  // An ACMA tile reads like the others (a "name withheld" row is just a name).
+  const s = tileSites("acma", decodeTile({ n: ["name withheld", "sydney trains"], c: [1, 0], a: [-3386123, 2], o: [15120123, -3], f: [313650, 2], m: [0, 0] }));
+  assert.deepEqual(s.map((x) => [x.src, x.name, x.f / 2000, x.m]), [["acma", "sydney trains", 156.825, 0], ["acma", "name withheld", 156.826, 0]]);
 });
 
 test("decode: airports: no modes (unknown), uses from tn/t, -1 none", () => {

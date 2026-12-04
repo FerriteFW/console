@@ -1,6 +1,6 @@
 // Add channels › Near me: the rows the lists show (List) and the map shows (Map), and the one set of picks both
 // views share. What shows is the kinds switched on in the dialog's sidebar: Licensed, Airports, Repeaters, any of
-// them, at least one (`kinds`, remembered in this browser); Canada and the US are sub-filters of Licensed. Add takes
+// them, at least one (`kinds`, remembered in this browser); Canada, the US and Australia are sub-filters of Licensed. Add takes
 // only the picks shown (its count is what the user can see); picks of a hidden kind stay picked for when it shows
 // again. Picks are per frequency: a licensed entry (one per organization and frequency, `s|category|org|half kHz`,
 // its nearest site's position and mode), an airport's frequency (`a|ICAO|lat|lon|kHz`) or a repeater's
@@ -14,7 +14,7 @@ import { library, type FixedSet } from "./library.svelte";
 import { airbandSet } from "./fixedsets";
 import { channels } from "./channels.svelte";
 import { airportSites, repeaterSites, sites, Sites, type Near } from "./sites.svelte";
-import { CATEGORIES, CAT_BUSINESS, CAT_PUBLIC_SAFETY, MODE_DIGITAL, MODE_FM, MODE_NFM } from "./sitedata";
+import { CATEGORIES, CAT_BUSINESS, CAT_PUBLIC_SAFETY, LICENSED_SOURCES, MODE_DIGITAL, MODE_FM, MODE_NFM } from "./sitedata";
 import { airportName, airportType, libraryFixedItems, near, orgGroups, type LibraryItem } from "./core";
 import { zoneName, type Target } from "./components/library/ZoneTarget.svelte";
 import { toneWord } from "./tune";
@@ -164,8 +164,8 @@ class Nearby {
   /** Airports: also the common airband frequencies (the fixed Airband set). */
   common = $state(false);
   target = $state<Target>({ kind: "each", name: "Near me", existing: 0, split: true });
-  /** Licensed sites' sources on or off (Canada, the US): the map and the list. */
-  layers = $state<Record<string, boolean>>({ tafl: true, fcc: true });
+  /** Licensed sites' sources on or off (Canada, the US, Australia): the map and the list. */
+  layers = $state<Record<string, boolean>>(Object.fromEntries(LICENSED_SOURCES.map((x) => [x.src, true])));
 
   siteResult = $derived(current(sites));
   airportResult = $derived(current(airportSites));
