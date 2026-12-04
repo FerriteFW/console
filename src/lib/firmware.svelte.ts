@@ -348,6 +348,33 @@ class Firmware {
     await this.flash(true);
   }
 
+  /** Install's backup found Ferrite already on the radio (ferrite#421): its reader now runs in Ferrite's place. Install
+   *  hands over the cable as it holds it, and the release goes on through the bootloader as Update's own does: the
+   *  reader restarts into it (`reboot`), then HELLO to the new firmware and its SPI parts. */
+  async fromInstall(t: Transport) {
+    if (this.running) return;
+    this.t = t;
+    this.before = null;
+    this.after = null;
+    this.canResume = false;
+    this.trusted = true;
+    if (!this.bytes) {
+      await this.loadBundled();
+      await this.useBundled();
+    }
+    if (!this.bytes) return this.fail(new Error(this.error || "Console has no Ferrite release to send. Choose a file (Advanced)."), false);
+    this.error = "";
+    this.stage = "rebooting";
+    this.message = "Restarting the radio into its bootloader…";
+    debugLog("update: from Install (the backup found Ferrite): the reader restarts into the bootloader");
+    try {
+      await askRestart(t);
+    } catch (e) {
+      return this.fail(e, false);
+    }
+    await this.flash(true);
+  }
+
   /** After a failure: the radio waits in the bootloader, so probe again (no REBOOT) and send everything again. */
   async resume() {
     if (this.running || !this.bytes || !this.t || radio.phase !== "updating") return;

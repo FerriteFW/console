@@ -320,7 +320,18 @@ class Radio {
         if (gen === this.generation) this.drop(why);
       };
       await link.open();
-      const hello = await link.hello();
+      let hello;
+      try {
+        hello = await link.hello();
+      } catch (e) {
+        // ferrite#421: a cable radio that never answers HELLO may still take the bootloader: Install's backup
+        // reaches it, finds Ferrite, and offers Update from there.
+        if (e instanceof TimeoutError && t.kind === "cable")
+          throw new TimeoutError(
+            `${e.message} Check it's on and the cable is in. If it runs Ferrite and still won't answer, use Install: its backup step reaches the radio through the bootloader, and then offers Update.`,
+          );
+        throw e;
+      }
       this.hello = hello;
       if (!link.current) {
         // Decision 385: another protocol: kept open for Firmware Update only (no INFO, no faster rate, no events)

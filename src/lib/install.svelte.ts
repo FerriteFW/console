@@ -747,6 +747,27 @@ class Install {
     this.label = this.t.label || (how === "bridge" ? "Bridge" : "Cable");
   }
 
+  /** The backup is of a radio already running Ferrite (`check_backup`): Install can't go on, Update can. The reader
+   *  runs in Ferrite's place by now, so the radio needs Ferrite sent again (ferrite#421). */
+  get ferriteOnRadio(): boolean {
+    return this.backupStep === "failed" && !!this.check?.problems.some((p) => p.includes("radio running Ferrite"));
+  }
+
+  /** The cable for Update, held as it is (the radio stays on the reader, ready for the bootloader); Install lets go
+   *  without disconnecting. Null while a step runs or with no cable. */
+  handToUpdate(): Transport | null {
+    if (this.running || !this.t) return null;
+    const t = this.t;
+    this.forgetBackup();
+    this.error = "";
+    this.errorAt = "";
+    this.linked = false;
+    this.t = null;
+    this.wire = null;
+    debugLog("install: the cable handed to Update (the backup found Ferrite)");
+    return t;
+  }
+
   async disconnect() {
     if (this.running) return;
     // BACKUP-2.1: the next radio connected may be another one: its own backup first. A cut Back to stock is
