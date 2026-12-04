@@ -5,6 +5,7 @@
   // The flow and every gate are install.svelte.ts's (decision 261; BACKUP-2: nothing writes until the backup is
   // verified and saved): this only shows the step the flow is at. It can't be closed while the radio is busy.
   import { install as I, markerText } from "../install.svelte";
+  import { firmware } from "../firmware.svelte";
   import { Eta, etaText } from "../eta";
   import { radio } from "../radio.svelte";
   import { saveLine } from "../download";
@@ -32,6 +33,13 @@
   function toUpdate() {
     onclose();
     location.hash = "#/firmware";
+  }
+  /** The backup found Ferrite: the cable goes to Update, which sends Ferrite through the bootloader (ferrite#421). */
+  function updateInstead() {
+    const t = I.handToUpdate();
+    if (!t) return;
+    toUpdate();
+    void firmware.fromInstall(t);
   }
 
   async function checkSaved(e: Event) {
@@ -121,6 +129,15 @@
         </div>
       {:else if I.backupStep === "running"}
         {@render progress()}
+      {:else if I.backupStep === "failed" && I.ferriteOnRadio && I.connected}
+        <div class="note" role="status" data-k="ferrite-on-radio">
+          <p><strong>This radio already runs Ferrite: update it instead.</strong> Install is for a radio on its stock firmware.</p>
+          <p class="sub">Console's reader is on the radio now in Ferrite's place, so Update sends Ferrite again through the bootloader. Your channels and settings stay.</p>
+          <div class="row">
+            <button class="btn" onclick={close}>Cancel</button>
+            <button class="btn primary" disabled={I.running} onclick={updateInstead}>Update Ferrite</button>
+          </div>
+        </div>
       {:else if I.backupStep === "failed"}
         {@render err("backup")}
         <p class="sub">Nothing was written to the radio. Turn it off and on if it doesn't answer, then try again.</p>

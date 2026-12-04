@@ -386,6 +386,39 @@ test("install: a pending phone update is refused after the backup; a bad checksu
   expect(results().length).toBe(1); // the reader only
 });
 
+/** ferrite#421, #422: a radio already on Ferrite that doesn't answer HELLO only reaches Install, whose backup then finds
+ *  Ferrite's storage (BACKUP-1.4). The reader runs in Ferrite's place by then: Install offers Update, which sends the
+ *  release through the bootloader on the cable Install held, and connects to it as usual. */
+test("install: a backup of a radio already on Ferrite offers Update, which sends Ferrite back (ferrite#421)", async ({ page }) => {
+  const flash = chip();
+  const h = Buffer.alloc(20, 0xff);
+  h.writeUInt32LE(0x54525246, 0); // "FRRT": ferrite-store's layout header, layout 3
+  h.writeUInt16LE(3, 4);
+  h.writeUInt32LE(crc32(h.subarray(0, 16)) >>> 0, 16);
+  h.copy(flash, 0);
+  const flashPath = join(dir(), "flash-ferrite.bin");
+  writeFileSync(flashPath, flash);
+  setMode({ flash: flashPath });
+  await serveRelease(page);
+  await open(page);
+  const w = wizard(page);
+  await w.getByRole("button", { name: "Back up the radio" }).click();
+  const note = w.locator('[data-k="ferrite-on-radio"]');
+  await expect(note).toContainText("This radio already runs Ferrite: update it instead.", { timeout: 90_000 });
+  await expect(w.getByRole("button", { name: "Try again" })).toHaveCount(0);
+  await note.getByRole("button", { name: "Update Ferrite" }).click();
+  await expect(w).toHaveCount(0);
+  await expect(page).toHaveURL(/#\/firmware$/);
+  await expect(page.locator('[data-k="after"]')).toContainText("v", { timeout: 60_000 });
+  const rs = results();
+  expect(rs.length).toBe(2); // the reader, then Ferrite
+  expect(rs[0].reader).toBe(true);
+  expect(rs[1].reader).toBe(false);
+  expect(rs[1].errors).toEqual([]);
+  const log = (await page.evaluate(() => (window as any).ferrite.debugLines())).join("\n");
+  expect(log).toContain("install: the cable handed to Update");
+});
+
 test("back to stock: the backup into Ferrite's ranges, never calibration or the update area, then the stock file (a renamed backup needs the radio's ID typed)", async ({ page }, info) => {
   const flash = chip(false, 4); // 4 MB: the update area is there to be left alone
   const flashPath = join(dir(), "flash.bin");
