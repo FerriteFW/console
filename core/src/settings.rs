@@ -1777,7 +1777,7 @@ mod tests {
         assert_eq!(item(&v, "0 4 2 2").kind, Kind::Pick);
         let mut speeds = item(&v, "0 4 2 5").choices.clone();
         speeds.sort();
-        assert_eq!(speeds, ["1200", "2400"], "DEC-4: the chip modem's speeds");
+        assert_eq!(speeds, ["1200", "2400", "512"], "DEC-4, DEC-23.2: the chip modem's speeds");
         let call = item(&v, "0 8 6 1");
         assert_eq!((call.kind, call.value.as_str()), (Kind::Text, "N0CALL"));
         // Not here: Dry TX (this power-on, not a setting), APRS Settings' (its record's and MENU 0 5's
