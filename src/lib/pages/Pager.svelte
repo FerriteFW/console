@@ -27,7 +27,7 @@
     return () => clearInterval(t);
   });
 
-  const pages = $derived(pagesOf(activity.rows));
+  const pages = $derived(pagesOf(activity.shown));
   const counts = $derived(capcodeCounts(pages));
   const rows = $derived(filterPages(pages, capcode, search));
 

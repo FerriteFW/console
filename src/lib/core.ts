@@ -733,9 +733,15 @@ export type LogRecord = {
   name: string;
   text: string;
   detail: string;
+  /** DEC-4.5: a long page's first record (its parts' text follows in newer records). */
+  long?: boolean;
+  /** DEC-4.5: a long page's later part, 1 to 3; 0 for any other record. */
+  part?: number;
 };
 export const logReadPayload = (before: number, max = 0): Uint8Array => wasm.log_read_payload(before, max);
 export const parseLogPage = (rest: Uint8Array): { next: number; held: number; records: LogRecord[] } | null => JSON.parse(wasm.parse_log_page(rest));
+/** DEC-4.5: what each record shows as: null for a long page's later part, else its text (a long page's whole). */
+export const logJoined = (records: LogRecord[]): (string | null)[] => JSON.parse(wasm.log_joined(js(records)));
 export const logCsv = (records: LogRecord[], times: string[]): string => wasm.log_csv(js(records), js(times));
 
 // Live View from the radio's UI events (core/src/liveview.rs, LINK-47, LINK-48).

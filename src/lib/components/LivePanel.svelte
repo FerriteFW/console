@@ -102,7 +102,7 @@
         out.push({ who: st.call, what: ["APRS", st.symbol_name].filter(Boolean).join(" · "), when: st.at === null ? "" : ago(st.at, now), key: atKey(st.at) });
       }
     }
-    for (const r of activity.rows.slice(0, 6)) {
+    for (const r of activity.shown.slice(0, 6)) {
       const who = r.name || r.text || r.source;
       if (!who) continue;
       out.push({ who, what: [r.source, r.mhz, r.slot_name].filter(Boolean).join(" · "), when: r.at === null ? "" : ago(r.at, now), key: atKey(r.at) });

@@ -1391,6 +1391,14 @@ pub fn log_csv(records: &str, times: &str) -> Result<String, JsError> {
     Ok(log::csv(&r, &t))
 }
 
+/// DEC-4.5: what each record (JSON, as `parse_log_page` gave them) shows as: null for a long page's later part,
+/// else its text, a long page's whole.
+#[wasm_bindgen]
+pub fn log_joined(records: &str) -> Result<String, JsError> {
+    let r: Vec<log::Record> = from_json(records, "records")?;
+    Ok(json(&log::joined(&r)))
+}
+
 /// Live View from the radio's UI events (LINK-47, LINK-48).
 #[wasm_bindgen]
 #[derive(Default)]
