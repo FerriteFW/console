@@ -62,7 +62,7 @@ import { writeParts } from "./parts";
 import { devOpts } from "./devopts.svelte";
 import { Link, TimeoutError } from "./link";
 import { batteryAllows, batteryCheck } from "./batteryGuard";
-import { installIdProblem, otherRadio, readerProblem as readerProblemOf, restoreProgress, stockOnlyAllowed, uidKey } from "./installGuard";
+import { cleanImage, cleanRanges, installIdProblem, otherRadio, readerProblem as readerProblemOf, restoreProgress, stockOnlyAllowed, uidKey } from "./installGuard";
 import { cablePrefs } from "./cablePrefs.svelte";
 import { radio } from "./radio.svelte";
 import { sleep, type Transport } from "./transport/types";
@@ -432,6 +432,7 @@ class Install {
   /** The Ferrite file as picked or bundled (a .ffw is checked again when the developer option changes). */
   private ferriteOrig: { p: Picked; source: "bundled" | "file"; minisig: string | null } | null = null;
   private readerOrig: { p: Picked; source: "bundled" | "file"; minisig: string | null } | null = null;
+  private restorerOrig: { p: Picked; minisig: string | null } | null = null;
   private ffw: FfwFile | null = null;
   /** BACKUP-13: the restorer image (bundled, signed by Ferrite's CI) for Back to stock when Ferrite isn't running. */
   restorerFile = $state<Picked | null>(null);
@@ -480,6 +481,10 @@ class Install {
   private loaded = false;
 
   get running() {
+    return this.checking || this.writing;
+  }
+  /** A backup, install or restore under way (not the connect's questions). */
+  private get writing() {
     return this.backupStep === "running" || this.installStep === "running" || this.restoreStep === "running";
   }
   get pct() {
@@ -487,7 +492,7 @@ class Install {
   }
   /** BACKUP-2: nothing writes until the backup is verified and saved. */
   get backupReady() {
-    return this.backupStep === "done" && !!this.check && this.check.problems.filter((p) => !p.startsWith("a stock phone")).length === 0;
+    return this.backupStep === "done" && !!this.check && this.check.problems.filter((p) => !p.startsWith("a stock phone") && !p.includes("radio running Ferrite")).length === 0;
   }
   get unlocked() {
     return this.backupReady && this.saved;
@@ -527,14 +532,7 @@ class Install {
     }
     if (m.restorer) {
       const b = await this.fetchChecked(m.restorer);
-      if (b) {
-        const c = imageCheck("restorer", b);
-        const sig = signatureOf(b, m.restorer.minisig ?? null);
-        const why = signatureProblem(sig, devOpts.allowUnsigned); // UPD-27
-        if (why) c.problems.push(why);
-        this.restorerFile = c.problems.length ? null : { name: m.restorer.file, bytes: b };
-        this.restorerProblem = c.problems.join(" ");
-      }
+      if (b) this.setRestorer({ name: m.restorer.file, bytes: b }, m.restorer.minisig ?? null);
     }
   }
 
@@ -631,11 +629,23 @@ class Install {
   }
 
   /** The developer option changed: the Ferrite file is checked again under it. */
+  /** The bundled restorer (BACKUP-13), checked and its signature too (UPD-27). */
+  private setRestorer(p: Picked, minisig: string | null) {
+    this.restorerOrig = { p, minisig };
+    const c = imageCheck("restorer", p.bytes);
+    const why = signatureProblem(signatureOf(p.bytes, minisig), devOpts.allowUnsigned);
+    if (why) c.problems.push(why);
+    this.restorerFile = c.problems.length ? null : p;
+    this.restorerProblem = c.problems.join(" ");
+  }
+
   recheckFerrite() {
     const o = this.ferriteOrig;
-    if (o && !this.running) this.setFerrite(o.p, o.source, o.minisig);
+    if (o && !this.writing) this.setFerrite(o.p, o.source, o.minisig);
     const r = this.readerOrig; // the reader too (UPD-27)
-    if (r && !this.running) this.setReader(r.p, r.source, r.minisig);
+    if (r && !this.writing) this.setReader(r.p, r.source, r.minisig);
+    const x = this.restorerOrig; // and the restorer
+    if (x && !this.writing) this.setRestorer(x.p, x.minisig);
   }
 
   /** Ferrite takes a .ffw, or a .btf with its .minisig (signature.ts), as the reader does; stock and backup the
@@ -745,16 +755,113 @@ class Install {
     this.wire = new Wire(this.t);
     this.linked = true;
     this.label = this.t.label || (how === "bridge" ? "Bridge" : "Cable");
+    // BACKUP-1.6: Ferrite answering now is the only proof its storage is its own: then Update, never Install. No
+    // answer proves nothing by itself: a radio started in update mode doesn't answer either, whatever it runs.
+    this.eraseOk = false;
+    this.startFresh = false;
+    this.checking = true;
+    this.message = "Asking the radio what it runs…";
+    try {
+      this.ferriteAnswered = (await this.askFerrite()) ?? "";
+      this.updateMode = !this.ferriteAnswered && (await this.inBootloader());
+    } finally {
+      this.checking = false;
+      this.message = "";
+    }
+    debugLog(
+      `install connect: ${this.ferriteAnswered ? `Ferrite ${this.ferriteAnswered} answered: Update` : this.updateMode ? "the radio is in update mode already: asked to start it normally if it runs Ferrite" : "no answer as Ferrite, not in update mode: Install"}`,
+    );
   }
 
-  /** The backup is of a radio already running Ferrite (`check_backup`): Install can't go on, Update can. The reader
-   *  runs in Ferrite's place by now, so the radio needs Ferrite sent again (ferrite#421). */
-  get ferriteOnRadio(): boolean {
-    return this.backupStep === "failed" && !!this.check?.problems.some((p) => p.includes("radio running Ferrite"));
+  /** HELLO on the cable once, briefly: Ferrite's version, or null (stock, another firmware, a Ferrite that won't
+   *  start, a radio in update mode, nothing). */
+  private async askFerrite(): Promise<string | null> {
+    const t = this.t;
+    if (!t) return null;
+    const link = new Link(t);
+    try {
+      await link.open();
+      const h = await Promise.race([link.hello(), sleep(2500).then(() => null)]);
+      return h?.firmware || null;
+    } catch {
+      return null;
+    } finally {
+      link.close();
+      this.wire?.attach();
+    }
   }
 
-  /** The cable for Update, held as it is (the radio stays on the reader, ready for the bootloader); Install lets go
-   *  without disconnecting. Null while a step runs or with no cable. */
+  /** One bootloader probe, nothing more (it writes nothing; analysis/bootloader.md): does the bootloader answer
+   *  already, before Console asked for any restart? (In update mode it answers E5; in its window, 06.) */
+  private async inBootloader(): Promise<boolean> {
+    const t = this.t;
+    if (!t) return false;
+    await bootRate(t);
+    const port = new BootPort(t);
+    try {
+      port.clear();
+      await t.write(bootProbe());
+      return (await port.next(CMD_PROBE, 600)) !== null;
+    } catch {
+      return false;
+    } finally {
+      port.free();
+      this.wire?.attach();
+    }
+  }
+
+  /** BACKUP-1.6: the backup found Ferrite's storage on a radio that didn't answer as Ferrite at connect: old data
+   *  from an earlier install, never trusted (stock, another firmware or a Ferrite that won't start may have written
+   *  over it). Not a failure: the backup is saved as usual, and Install clears Ferrite's ranges with the restorer before
+   *  Ferrite goes on, once the owner confirms, so Ferrite starts fresh. */
+  get leftover(): boolean {
+    return this.startFresh || !!this.check?.problems.some((p) => p.includes("radio running Ferrite"));
+  }
+
+  /** BACKUP-2.3: "Start fresh" on a radio that answered as Ferrite: the owner ticked that everything on it is erased,
+   *  and the clean install runs (backup, save, erase Ferrite's data, Ferrite). Never the default. */
+  startFresh = $state(false);
+
+  /** BACKUP-2.3: the owner confirmed Start fresh (the tick and "Erase everything and reinstall"). */
+  beginStartFresh() {
+    if (this.running || !this.ferriteAnswered) return;
+    debugLog(`install: start fresh on Ferrite ${this.ferriteAnswered}: the owner confirmed erasing everything`);
+    this.startFresh = true;
+    this.eraseOk = true;
+    this.ferriteAnswered = "";
+  }
+
+  /** BACKUP-1.6: Ferrite answered HELLO on the cable at connect (its version): Update, never Install. "" otherwise. */
+  ferriteAnswered = $state("");
+  /** BACKUP-1.6: the radio was already in its bootloader at connect (started in update mode): a Ferrite radio put
+   *  there needs a normal start so it can answer; the owner says go on or connects again. */
+  updateMode = $state(false);
+  /** BACKUP-1.6: the radio being asked at connect (HELLO, then one probe): nothing else starts meanwhile. */
+  checking = $state(false);
+  /** BACKUP-1.6: the owner ticked "erase the old Ferrite data" (never the default). */
+  eraseOk = $state(false);
+
+  /** The update-mode note's "Connect again": the owner started the radio normally; asked again, as at connect. */
+  async recheckRadio() {
+    if (this.running || !this.t) return;
+    this.checking = true;
+    try {
+      this.ferriteAnswered = (await this.askFerrite()) ?? "";
+      this.updateMode = !this.ferriteAnswered && (await this.inBootloader());
+    } finally {
+      this.checking = false;
+    }
+    debugLog(`install connect again: ${this.ferriteAnswered ? `Ferrite ${this.ferriteAnswered} answered: Update` : this.updateMode ? "still in update mode" : "no answer as Ferrite: Install"}`);
+  }
+
+  /** The update-mode note answered "Go on": this radio isn't one running Ferrite. */
+  goOnFromUpdateMode() {
+    debugLog("install connect: update mode: the owner goes on");
+    this.updateMode = false;
+  }
+
+  /** The cable for Update (BACKUP-1.6: Ferrite answered at connect), handed over as it is; Install lets go without
+   *  disconnecting. Null while a step runs or with no cable. */
   handToUpdate(): Transport | null {
     if (this.running || !this.t) return null;
     const t = this.t;
@@ -764,7 +871,7 @@ class Install {
     this.linked = false;
     this.t = null;
     this.wire = null;
-    debugLog("install: the cable handed to Update (the backup found Ferrite)");
+    debugLog("install: the cable handed to Update (Ferrite answered at connect)");
     return t;
   }
 
@@ -894,7 +1001,9 @@ class Install {
     this.backup = null;
     const w = this.wire;
     try {
+      debugLog("backup: step: the reader into the radio");
       await this.flash(FirmwareUpdate.reader(this.readerFile.bytes), "the reader");
+      debugLog("backup: step: waiting for the reader's prompt");
       this.message = "Waiting for the reader to start…";
       await this.readerPrompt();
       // The radio's screen says "Backing up your radio" (BACKUP-9.4; an older hwtest reader doesn't know `reader`:
@@ -929,11 +1038,15 @@ class Install {
       // BACKUP-12.3: stock's menu icons (MCU 0x08080000, 161 KB), which every Ferrite image writes over: read only,
       // about 35 s. Taken whole through the sink (the text keeps 8 KB).
       this.message = "Reading stock's menu icons (about 35 s)…";
+      debugLog("backup: step: the menu icons");
       this.icons = await this.readIcons(w);
       this.iconsStock = !!this.icons && iconsPlausible(this.icons);
       debugLog(`backup: menu icons ${this.icons ? `read, ${this.iconsStock ? "stock's tiles" : "not stock's (Ferrite's code or blank)"}` : "not read"}`);
+      debugLog("backup: step: the SSB patch");
       await this.ssbFromStock(w);
+      debugLog("backup: step: the whole chip");
       let data = await this.readChip(chip.size);
+      debugLog(`backup: step: the chip read (${data.length} B); the radio's flashcrc`);
       this.message = "Checking: the radio's own CRC of the whole chip (about a minute)…";
       w.clear();
       await w.write("flashcrc\r");
@@ -958,13 +1071,16 @@ class Install {
         );
       this.backup = data;
       this.check = c;
+      debugLog(`backup: step: checked (${c.problems.length ? c.problems.map((p) => p.slice(0, 60)).join(" | ") : "no problems"}); the file`);
       this.backupName = backupName(this.uid, stamp(), this.marker).replace(/\.bin$/, ".fbin");
       this.backupFile = await fbin(data, c.crc32, c.sha256, this.uid, this.chip, this.marker, this.iconsStock ? this.icons : null, this.ssbRadio);
       ids.put(c.sha256, this.uid);
       if (this.marker) markers.put(c.sha256, this.marker);
       if (this.icons && this.iconsStock) await iconStore.put(c.sha256, this.icons);
+      debugLog("backup: step: done");
       this.message = "";
-      this.backupStep = c.problems.some((p) => !p.startsWith("a stock phone")) ? "failed" : "done";
+      // BACKUP-1.6: Ferrite's old storage isn't a failure: it is cleared before Ferrite goes on
+      this.backupStep = c.problems.some((p) => !p.startsWith("a stock phone") && !p.includes("radio running Ferrite")) ? "failed" : "done";
       if (this.backupStep === "failed") {
         this.error = c.problems.join(" ");
         this.errorAt = "backup";
@@ -1298,6 +1414,9 @@ class Install {
     if (this.check?.pending_update)
       return "A stock phone or Bluetooth update is waiting in this radio (0xA55A at 0x300000): the bootloader would flash it over Ferrite. Let stock finish or clear that update, then take a new backup.";
     if (!this.ferrite || !this.ferriteCheck) return "No Ferrite image: pick one under Advanced.";
+    if (this.leftover && !this.restorerFile)
+      return `This radio's chip holds old Ferrite data, which must be erased first, and this copy of Console has no restorer image to do it${this.restorerProblem ? ` (${this.restorerProblem})` : ""}.`;
+    if (this.leftover && !this.eraseOk) return "Tick the box to erase the old Ferrite data first.";
     if (this.ferriteCheck.problems.length) return this.ferriteCheck.problems.join(" ");
     if (!this.connected) return "Connect the radio.";
     return "";
@@ -1370,7 +1489,8 @@ class Install {
         throw new Error(why);
       }
       const update = FirmwareUpdate.ferrite(this.ferrite!.bytes, this.patch ?? undefined);
-      await this.flash(update, "Ferrite");
+      if (this.leftover) await this.cleanStart(update);
+      else await this.flash(update, "Ferrite");
       this.message = "Sent. Ferrite starts, sets up its storage and opens its first-run setup…";
       this.installed = (await this.hello(FIRST_BOOT_MS)) ?? "";
       if (this.ffw && !this.ffw.is_empty()) await this.parts(this.ffw);
@@ -1462,6 +1582,102 @@ class Install {
     if (this.stockCheck.problems.length) return this.stockCheck.problems.join(" ");
     if (!this.connected) return "Connect the radio.";
     return "";
+  }
+
+  /** A restore plan's requests in turn over `link` (Back to stock's, and Install's clean start): each answered, each
+   *  range read back by its CRC (`mismatch` when one differs); `prog` counts them, `wrote` after each write. */
+  private async writePlan(link: Link, plan: InstanceType<typeof RestorePlan>, prog: ReturnType<typeof restoreProgress>, what: string, mismatch: string, wrote: () => void) {
+    this.total = plan.len();
+    for (let i = 0; i < plan.len(); i++) if (plan.expect(i) >= 0) prog.ranges++;
+    for (let i = 0; i < plan.len(); i++) {
+      this.held();
+      this.done = i;
+      this.message = `${what}: ${Math.floor((i * 100) / plan.len())}%`;
+      const payload = plan.payload(i);
+      let answer: { status: number; rest: Uint8Array } | null = null;
+      for (let tries = 0; tries < 3 && !answer; tries++) {
+        try {
+          answer = await link.ask(STOCK_RESTORE, payload, 4000);
+        } catch (e) {
+          if (!(e instanceof TimeoutError)) throw e;
+        }
+      }
+      if (!answer) throw new Error("The radio stopped answering during the restore.");
+      if (answer.status !== 0) throw new Error(`The radio refused a ${plan.kind(i)}: ${statusText(answer.status, answer.rest)}.`);
+      wrote();
+      const want = plan.expect(i);
+      if (want >= 0) {
+        const got = new DataView(answer.rest.buffer, answer.rest.byteOffset).getUint32(0, true);
+        if (got !== want) throw new Error(mismatch);
+        prog.verified++;
+      }
+    }
+    this.done = plan.len();
+  }
+
+  /**
+   * BACKUP-1.6: Ferrite's old data erased before Ferrite goes on, once the owner ticked it: the restorer (BACKUP-13)
+   * through the bootloader, then this backup with every byte 0xFF but calibration and the update area, through the
+   * same plan as Back to stock (only Ferrite's ranges, each read back), FINISH, and Ferrite in the bootloader's window
+   * right after it. Ferrite then finds no header and no records: it formats (UPD-16 never holds it back).
+   */
+  private async cleanStart(update: InstanceType<typeof FirmwareUpdate>) {
+    const t = this.t!;
+    const prog = restoreProgress();
+    let link = new Link(t);
+    let plan: InstanceType<typeof RestorePlan> | null = null;
+    try {
+      this.message = "Is the restorer running already?";
+      debugLog("install: clean start: the restorer");
+      await link.open();
+      let started = await this.restorerStart(link, 2500);
+      if (!started) {
+        link.close();
+        this.wire!.attach();
+        await this.flash(FirmwareUpdate.restorer(this.restorerFile!.bytes), "the restorer");
+        this.message = "Waiting for the restorer to start…";
+        link = new Link(t);
+        await link.open();
+        started = await this.restorerStart(link, 15_000);
+        if (!started) throw new Error("The restorer didn't answer. Turn the radio off and on, then start Install again: nothing was erased yet.");
+      }
+      const start = restoreStart(started.rest);
+      if (!start) throw new Error("The restorer's answer didn't parse. Turn the radio off and on, then start Install again.");
+      // Ferrite's own data only (installGuard's CLEAN_RANGES), inside the radio's ranges: the plan erases and checks
+      // these and nothing else; every other byte of the image is the backup's as it was.
+      const ranges = cleanRanges(this.backup!.length, start.ranges);
+      const clean = cleanImage(this.backup!, ranges);
+      plan = new RestorePlan(clean, JSON.stringify({ ...start, ranges }), this.uid || undefined, undefined);
+      const sum: RestoreSummary = JSON.parse(plan.summary());
+      const t0 = performance.now();
+      debugLog(`install: clean start: ${sum.bytes} B in ${ranges.length} ranges, ${plan.len()} requests; ${sum.problems.length ? sum.problems.join(" | ") : "no problems"}`);
+      if (sum.problems.length) {
+        await link.ask(STOCK_RESTORE, new Uint8Array([OP_FINISH]), 3000).catch(() => {});
+        throw new Error(`${sum.problems.join(" ")} Nothing was erased.`);
+      }
+      await this.writePlan(link, plan, prog, "Erasing Ferrite's old data", "A range read back differently after erasing. Start Install again.", () => {});
+      debugLog(`install: clean start: ${prog.verified}/${prog.ranges} ranges erased and read back in ${Math.round((performance.now() - t0) / 1000)} s`);
+      this.message = "Erased and read back. Restarting into the bootloader…";
+      const fin = await link.ask(STOCK_RESTORE, new Uint8Array([OP_FINISH]), 3000);
+      if (fin.status !== 0) throw new Error(`The restorer refused to finish: ${statusText(fin.status)}.`);
+      link.close();
+      this.wire!.attach();
+      let sent = 0;
+      try {
+        await this.flash(update, "Ferrite", false, { waitMs: FINISH_BOOT_MS, sent: (n) => (sent = Math.max(sent, n)) });
+      } catch (e) {
+        if (sent > 0) throw e;
+        debugLog(`install: clean start: Ferrite didn't start going in after FINISH (${(e as Error)?.message ?? e})`);
+        throw new Error("Ferrite's old data is erased, but the radio didn't restart into its bootloader in time. Start Install again: it goes on from here.");
+      }
+      debugLog("install: clean start: Ferrite sent");
+    } catch (e) {
+      link.close();
+      this.wire?.attach();
+      throw e;
+    } finally {
+      plan?.free();
+    }
   }
 
   /** BACKUP-7, BACKUP-8: the backup into Ferrite's ranges over the link, then the stock .BTF. */
@@ -1559,32 +1775,7 @@ class Install {
         await link.ask(STOCK_RESTORE, new Uint8Array([OP_FINISH]), 3000).catch(() => {});
         throw new Error(`${sum.problems.join(" ")} Nothing was written; the radio restarts.`);
       }
-      this.total = plan.len();
-      for (let i = 0; i < plan.len(); i++) if (plan.expect(i) >= 0) prog.ranges++;
-      for (let i = 0; i < plan.len(); i++) {
-        this.held();
-        this.done = i;
-        this.message = `Writing your stock data back: ${Math.floor((i * 100) / plan.len())}%`;
-        const payload = plan.payload(i);
-        let answer: { status: number; rest: Uint8Array } | null = null;
-        for (let tries = 0; tries < 3 && !answer; tries++) {
-          try {
-            answer = await link.ask(STOCK_RESTORE, payload, 4000);
-          } catch (e) {
-            if (!(e instanceof TimeoutError)) throw e;
-          }
-        }
-        if (!answer) throw new Error("The radio stopped answering during the restore.");
-        if (answer.status !== 0) throw new Error(`The radio refused a ${plan.kind(i)}: ${statusText(answer.status, answer.rest)}.`);
-        this.restoreWrote = true;
-        const want = plan.expect(i);
-        if (want >= 0) {
-          const got = new DataView(answer.rest.buffer, answer.rest.byteOffset).getUint32(0, true);
-          if (got !== want) throw new Error("A range read back differently from the backup. Start Back to stock again.");
-          prog.verified++;
-        }
-      }
-      this.done = plan.len();
+      await this.writePlan(link, plan, prog, "Writing your stock data back", "A range read back differently from the backup. Start Back to stock again.", () => (this.restoreWrote = true));
       if (start.uid) {
         this.restoreBackupUid = start.uid;
         ids.put(this.restoreBackupCheck!.sha256, start.uid); // known from now on

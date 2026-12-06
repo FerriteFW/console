@@ -282,6 +282,7 @@ class BtTarget(TcpTarget):
 
 
 REBOOT = 0x21
+HELLO = 0x01
 
 
 def link_crc(data):
@@ -346,6 +347,8 @@ class Bridge:
         self.allow_origins = set(allow_origins)
         self.verbose = verbose
         self.fakeboot_mode = fakeboot_mode
+        # MODE.json's "no_hello": the simulator answers no HELLO until a REBOOT (a radio not running Ferrite, BACKUP-1.6)
+        self.rebooted = False
         self.boot = None
         self.busy = False
         # {"hello_protocol": N}: for the next client's session (test hook)
@@ -373,6 +376,12 @@ class Bridge:
 
     async def relay(self, ws, peer):
         target = self.make_target()
+        if self.fakeboot_mode and self.boot is None and fakeboot.read_mode(self.fakeboot_mode).get("update_mode"):
+            # MODE.json's "update_mode": the radio was started in its bootloader (side keys at power-on), before
+            # Console asked for anything: the fake bootloader has the cable from the start.
+            mode = fakeboot.read_mode(self.fakeboot_mode)
+            self.boot = fakeboot.FakeBoot({**mode, "deaf_ms": 0}, fakeboot.result_path(self.fakeboot_mode), log)
+            log("fakeboot: the radio is in update mode already; the fake bootloader has the cable")
         gone = asyncio.get_running_loop().create_future()
         # --fakeboot: REBOOT requests seen (seq) and the simulator's answers watched. The fake bootloader itself is
         # the bridge's (self.boot): it stays across clients, as a radio stays in its bootloader when the cable reopens.
@@ -485,6 +494,12 @@ class Bridge:
                             await ws.send(2, self.boot.start_answer(starts[-1]))
                             continue
                         reboots = [seq for ty, seq, _ in frames if ty == REBOOT]
+                        if reboots:
+                            self.rebooted = True
+                        if (frames and not self.rebooted and all(ty == HELLO for ty, _, _ in frames)
+                                and fakeboot.read_mode(self.fakeboot_mode).get("no_hello")):
+                            log("fakeboot: HELLO not answered (no_hello: a radio not running Ferrite)")
+                            continue
                         if reboots and fakeboot.read_mode(self.fakeboot_mode).get("reboot") == "busy":
                             log("fakeboot: REBOOT answered busy, as asked (the radio transmitting)")
                             await ws.send(2, link_answer(REBOOT, reboots[-1], 7))
@@ -516,6 +531,7 @@ class Bridge:
                     elif self.fakeboot_mode and "reset_fake" in msg:
                         # a test's end: whatever fake has the cable (a reader, a restore) goes, the simulator's again
                         self.boot = None
+                        self.rebooted = False
                         heard.buf = b""
                         await ws.send_json({"reset": True})
                     elif sim and "hello_protocol" in msg:
