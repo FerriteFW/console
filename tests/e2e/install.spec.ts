@@ -94,12 +94,14 @@ const ferriteBtf = pack(image(24 * 1024 - 1124, "Ferrite terminal"));
 /** The Rust reader (ferrite decision 264): fdump and fdumpz in its help; hwtest's has fdump only. */
 const readerBtf = pack(image(12 * 1024, "fdump <addr> <len> [baud]\r\nfdumpz <addr> <len> [baud]", "v0.0.1"));
 const hwtestBtf = pack(image(12 * 1024, "fdump <addr> <len> [baud]", "v0.0.1"));
+/** The restorer (BACKUP-13): its mark, as core's RESTORER_MARK and fakeboot's. */
+const restorerBtf = pack(image(12 * 1024, "Ferrite restorer: BACK13", "v0.0.1"));
 /** The synthetic stock image of core/tests/fixtures (a run of patch records, nothing of Radtel's). */
 const stockBtf = pack(readFileSync(new URL("../../core/tests/fixtures/ssb-synthetic.bin", import.meta.url)));
 
 /** The bundled release, served to the page (the real one comes from scripts/bundle-firmware.mjs). */
 async function serveRelease(page: Page, badSum = false, reader = readerBtf) {
-  const files: Record<string, Buffer> = { "ferrite-test.btf": ferriteBtf, "reader-test.btf": reader };
+  const files: Record<string, Buffer> = { "ferrite-test.btf": ferriteBtf, "reader-test.btf": reader, "restorer-test.btf": restorerBtf };
   await page.route("**/firmware/**", (route: Route) => {
     const name = route.request().url().split("/firmware/")[1].split("?")[0];
     if (name === "manifest.json")
@@ -107,6 +109,7 @@ async function serveRelease(page: Page, badSum = false, reader = readerBtf) {
         json: {
           ferrite: { version: "v9.8.7", file: "ferrite-test.btf", sha256: badSum ? "00".repeat(32) : sha(ferriteBtf) },
           reader: { version: "reader", file: "reader-test.btf", sha256: sha(reader) },
+          restorer: { version: "restorer", file: "restorer-test.btf", sha256: sha(restorerBtf) },
         },
       });
     const b = files[name];
@@ -147,6 +150,9 @@ async function open(page: Page, picker = false, at: "install" | "restore" = "ins
     });
   }, picker);
   if (at === "install") {
+    // BACKUP-1.6: Install's radio doesn't answer as Ferrite (stock), unless the test says it does
+    const m = existsSync(modeFile()) ? JSON.parse(readFileSync(modeFile(), "utf8")) : { deaf_ms: 300 };
+    if (!("no_hello" in m)) writeFileSync(modeFile(), JSON.stringify({ ...m, no_hello: true }));
     await page.goto(`/?bridge=${encodeURIComponent(process.env.FERRITE_E2E_BRIDGE!)}#install`);
     await expect(wizard(page).getByRole("heading", { name: "Install Ferrite" })).toBeVisible();
     await wizard(page).getByRole("button", { name: "Bridge" }).click();
@@ -386,74 +392,128 @@ test("install: a pending phone update is refused after the backup; a bad checksu
   expect(results().length).toBe(1); // the reader only
 });
 
-/** ferrite#421, #422: a radio already on Ferrite that doesn't answer HELLO only reaches Install, whose backup then finds
- *  Ferrite's storage (BACKUP-1.4). The reader runs in Ferrite's place by then: Install offers Update, which sends the
- *  release through the bootloader on the cable Install held, and connects to it as usual. */
-test("install: a backup of a radio already on Ferrite offers Update, which sends Ferrite back (ferrite#421)", async ({ page }) => {
-  const flash = chip();
-  const h = Buffer.alloc(20, 0xff);
-  h.writeUInt32LE(0x54525246, 0); // "FRRT": ferrite-store's layout header, layout 3
-  h.writeUInt16LE(3, 4);
-  h.writeUInt32LE(crc32(h.subarray(0, 16)) >>> 0, 16);
-  h.copy(flash, 0);
-  const flashPath = join(dir(), "flash-ferrite.bin");
-  writeFileSync(flashPath, flash);
-  setMode({ flash: flashPath });
-  await serveRelease(page);
-  await open(page);
-  const w = wizard(page);
-  await w.getByRole("button", { name: "Back up the radio" }).click();
-  const note = w.locator('[data-k="ferrite-on-radio"]');
-  await expect(note).toContainText("This radio has had Ferrite on it.", { timeout: 90_000 });
-  await expect(w.getByRole("button", { name: "Try again" })).toHaveCount(0);
-  await note.getByRole("button", { name: "Update Ferrite" }).click();
-  await expect(w).toHaveCount(0);
-  await expect(page).toHaveURL(/#\/firmware$/);
-  await expect(page.locator('[data-k="after"]')).toContainText("v", { timeout: 60_000 });
-  const rs = results();
-  expect(rs.length).toBe(2); // the reader, then Ferrite
-  expect(rs[0].reader).toBe(true);
-  expect(rs[1].reader).toBe(false);
-  expect(rs[1].errors).toEqual([]);
-  const log = (await page.evaluate(() => (window as any).ferrite.debugLines())).join("\n");
-  expect(log).toContain("install: the cable handed to Update");
-});
-
-/** BACKUP-2.2 (ferrite#446): Ferrite, then stock firmware again, leaves Ferrite's storage on the chip, so a new backup
- *  can't be the way back to stock. Not a failure: the owner's backup from before Ferrite stands in when it is this
- *  radio's (another radio's is refused, and says so), and Install goes on with it as the saved backup. */
-test("install: a chip with Ferrite's storage takes the backup from before Ferrite (ferrite#446)", async ({ page }) => {
-  const clean = chip();
-  const flash = Buffer.from(clean);
+/** Ferrite's layout 3 header on `flash` (ferrite-store's: "FRRT", version, its CRC): a chip Ferrite has set up. */
+function withFerriteHeader(flash: Buffer): Buffer {
+  const out = Buffer.from(flash);
   const h = Buffer.alloc(20, 0xff);
   h.writeUInt32LE(0x54525246, 0);
   h.writeUInt16LE(3, 4);
   h.writeUInt32LE(crc32(h.subarray(0, 16)) >>> 0, 16);
-  h.copy(flash, 0);
+  h.copy(out, 0);
+  return out;
+}
+
+/** BACKUP-1.6: a radio that answers as Ferrite at connect goes to Update: nothing backed up, nothing written. */
+test("install: a radio that answers as Ferrite goes to Update, nothing written", async ({ page }) => {
+  const flashPath = join(dir(), "flash-ferrite.bin");
+  writeFileSync(flashPath, withFerriteHeader(chip()));
+  setMode({ flash: flashPath, no_hello: false });
+  await serveRelease(page);
+  await open(page);
+  const w = wizard(page);
+  const note = w.locator('[data-k="ferrite-answered"]');
+  await expect(note).toContainText("This radio runs Ferrite");
+  await expect(w.getByRole("button", { name: "Back up the radio" })).toHaveCount(0);
+  await note.getByRole("button", { name: "Go to Update" }).click();
+  await expect(w).toHaveCount(0);
+  await expect(page).toHaveURL(/#\/firmware$/);
+  expect(existsSync(join(dir(), "mode.results.json"))).toBe(false); // nothing flashed
+  const log = (await page.evaluate(() => (window as any).ferrite.debugLines())).join("\n");
+  expect(log).toContain("answered: Update");
+});
+
+/** BACKUP-1.6 (Alex, Dec 6): a radio started in update mode answers no HELLO whatever it runs: Install asks a Ferrite
+ *  radio to be started normally first, and goes on only when told. */
+test("install: a radio already in update mode is asked to start normally if it runs Ferrite", async ({ page }) => {
+  const flashPath = join(dir(), "flash.bin");
+  writeFileSync(flashPath, chip());
+  setMode({ flash: flashPath, update_mode: true });
+  await serveRelease(page);
+  await open(page);
+  const w = wizard(page);
+  const note = w.locator('[data-k="update-mode"]');
+  await expect(note).toContainText("Your radio is in update mode. If it runs Ferrite, turn it off and on normally");
+  await expect(w.getByRole("button", { name: "Back up the radio" })).toHaveCount(0);
+  expect(existsSync(join(dir(), "mode.results.json"))).toBe(false); // nothing written: one probe only
+  await note.getByRole("button", { name: "Go on" }).click();
+  await expect(w.getByRole("button", { name: "Back up the radio" })).toBeVisible();
+  const log = (await page.evaluate(() => (window as any).ferrite.debugLines())).join("\n");
+  expect(log).toContain("the radio is in update mode already");
+  expect(log).toContain("update mode: the owner goes on");
+});
+
+/** BACKUP-1.6 (ferrite#446): Ferrite's storage on a radio that didn't answer as Ferrite is old data nothing can vouch
+ *  for (stock or another firmware may have written over it). Not a failure: the backup is saved as usual; Install
+ *  then needs the erase ticked, erases Ferrite's ranges with the restorer (never calibration or the update area) and
+ *  sends Ferrite in the bootloader's window after it, so Ferrite starts fresh. */
+test("install: old Ferrite data on a radio not running Ferrite is erased, once ticked, before Ferrite goes on", async ({ page }) => {
+  const flash = withFerriteHeader(chip());
   const flashPath = join(dir(), "flash-after-stock.bin");
   writeFileSync(flashPath, flash);
   setMode({ flash: flashPath });
   await serveRelease(page);
   await open(page);
   const w = wizard(page);
-  await w.getByRole("button", { name: "Back up the radio" }).click();
-  const note = w.locator('[data-k="ferrite-on-radio"]');
-  await expect(note).toContainText("Its memory chip still holds Ferrite's channels and settings", { timeout: 90_000 });
+  await backUp(page);
   await expect(w.getByRole("button", { name: "Try again" })).toHaveCount(0);
-  await expect(w.getByRole("alert").filter({ hasText: "radio running Ferrite" })).toHaveCount(0); // not shown as an error
-  await page.getByLabel("Backup from before Ferrite").setInputFiles({ name: named("248H2 49248 H24CS K6CSG"), mimeType: "application/octet-stream", buffer: clean });
-  await expect(w.locator('[data-k="earlier-error"]')).toContainText("another radio's backup");
-  const mine = (await note.locator('[data-k="note-uid"]').textContent()) ?? "";
-  expect(mine).toMatch(/^[0-9A-Z]{5}( [0-9A-Z]{5}){3}$/);
-  await page.getByLabel("Backup from before Ferrite").setInputFiles({ name: named(mine), mimeType: "application/octet-stream", buffer: flash });
-  await expect(w.locator('[data-k="earlier-error"]')).toContainText("radio running Ferrite");
-  await page.getByLabel("Backup from before Ferrite").setInputFiles({ name: named(mine), mimeType: "application/octet-stream", buffer: clean });
-  await expect(note).toHaveCount(0);
-  await expect(w.locator('[data-k="saved"]')).toContainText(named(mine));
+  await expect(w.getByRole("alert").filter({ hasText: "radio running Ferrite" })).toHaveCount(0); // not an error
+  await Promise.all([page.waitForEvent("download"), w.getByRole("button", { name: "Save the backup…" }).click()]);
+  await w.getByRole("button", { name: "I have saved it" }).click();
+  await expect(step(page)).toHaveText("Install");
+  const left = w.locator('[data-k="leftover"]');
+  await expect(left).toContainText("Old Ferrite data is on this radio's chip and will be erased");
+  await expect(left).toContainText("If this radio runs Ferrite and works, stop here");
+  const go = w.getByRole("button", { name: "Erase old data and install" });
+  await expect(go).toBeDisabled(); // never the default
+  await expect(w.locator('[data-k="install-block"]')).toContainText("Tick the box");
+  await w.locator('[data-k="erase-ok"]').check();
+  await go.click();
+  await expect(page.getByRole("region", { name: "Installed" })).toContainText("The radio runs Ferrite v", { timeout: 90_000 });
+  const rs = results();
+  expect(rs.map((r: { reader: boolean; restorer: boolean }) => (r.reader ? "reader" : r.restorer ? "restorer" : "ferrite"))).toEqual(["reader", "restorer", "ferrite"]);
+  for (const r of rs) expect(r.errors).toEqual([]);
+  const rr = restoreResult();
+  expect(rr.errors).toEqual([]);
+  expect(rr.equal).toBe(true); // Ferrite's ranges erased, everything else as it was
+  expect(rr.cal_untouched).toBe(true);
   const log = (await page.evaluate(() => (window as any).ferrite.debugLines())).join("\n");
-  expect(log).toContain("offered from before Ferrite: taken");
-  expect(log).toContain("backup: step: the whole chip");
-  expect(results().length).toBe(1); // the reader only: nothing written
+  expect(log).toContain("install: clean start: Ferrite sent");
+});
+
+/** BACKUP-2.3 (Alex, Dec 6): Start fresh on a radio that answers as Ferrite: behind a barrier (a codeplug offered
+ *  first, a tick, "Erase everything and reinstall", never the default), then the clean install: backup and save as
+ *  ever, Ferrite's data ranges erased by the restorer, Ferrite sent, the radio set up as new. */
+test("install: Start fresh on a Ferrite radio waits for its tick, then erases Ferrite's data and reinstalls", async ({ page }) => {
+  const flashPath = join(dir(), "flash-fresh.bin");
+  writeFileSync(flashPath, withFerriteHeader(chip()));
+  setMode({ flash: flashPath, no_hello: false });
+  await serveRelease(page);
+  await open(page);
+  const w = wizard(page);
+  const fresh = w.locator('[data-k="start-fresh"]');
+  await fresh.locator("summary").click();
+  await expect(fresh).toContainText("This erases every channel, zone, setting, contact and message on the radio");
+  await expect(fresh.getByRole("button", { name: "Save a codeplug first" })).toBeVisible();
+  const go = fresh.getByRole("button", { name: "Erase everything and reinstall" });
+  await expect(go).toBeDisabled(); // the barrier
+  expect(existsSync(join(dir(), "mode.results.json"))).toBe(false);
+  await w.locator('[data-k="fresh-ok"]').check();
+  await go.click();
+  await backUp(page);
+  await Promise.all([page.waitForEvent("download"), w.getByRole("button", { name: "Save the backup…" }).click()]);
+  await w.getByRole("button", { name: "I have saved it" }).click();
+  const left = w.locator('[data-k="leftover"]');
+  await expect(left).toContainText("Start fresh: everything on the radio will be erased");
+  await w.getByRole("button", { name: "Erase old data and install" }).click();
+  await expect(page.getByRole("region", { name: "Installed" })).toContainText("The radio runs Ferrite v", { timeout: 90_000 });
+  const rs = results();
+  expect(rs.map((r: { reader: boolean; restorer: boolean }) => (r.reader ? "reader" : r.restorer ? "restorer" : "ferrite"))).toEqual(["reader", "restorer", "ferrite"]);
+  const rr = restoreResult();
+  expect(rr.errors).toEqual([]);
+  expect(rr.cal_untouched).toBe(true);
+  const log = (await page.evaluate(() => (window as any).ferrite.debugLines())).join("\n");
+  expect(log).toContain("start fresh on Ferrite");
+  expect(log).toContain("install: clean start: Ferrite sent");
 });
 
 test("back to stock: the backup into Ferrite's ranges, never calibration or the update area, then the stock file (a renamed backup needs the radio's ID typed)", async ({ page }, info) => {

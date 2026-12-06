@@ -71,22 +71,47 @@ export function readerProblem(hasReader: boolean, problems: readonly string[] | 
   return `Console can't take the backup: the reader image is refused (${problems.join("; ")}). Close this and fix it under Advanced on the Install page.`;
 }
 
-/** What a backup check says, as far as [`earlierBackupProblem`] needs it. */
-export type CheckLike = { size: number; cal_crc32: string; pending_update: boolean; problems: readonly string[] };
-
 /**
- * BACKUP-2.2 (ferrite#446): the radio's chip still holds Ferrite's storage (Ferrite, then stock again), so the new
- * backup can't be the way back to stock: the owner's backup from before Ferrite stands in, when it is a stock
- * backup of this radio (same ID, same calibration, same chip size) and nothing waits in the radio now. "" when it
- * can; else why not, in a sentence.
+ * BACKUP-2.2: what a clean start erases: Ferrite's own data and nothing else (ferrite-core layout 3): the layout
+ * header, SETTINGS, PRESETS, HF_STATE, SATELLITES, PAGER_NAMES, the migration mark, CHANNELS through WAYPOINTS, the
+ * event log and the scratch ring; never TRIMS (0x003000, the radio's own trims, CAL-17) or the SSB patch (0x008000,
+ * imported from the owner's stock firmware, which may be gone); and layout 2's regions (Console core's migrate.rs V2_REGIONS), so an older Ferrite's
+ * records go too. Everything ferrite-store's `records_found` (UPD-16) and its header look at is in here, so Ferrite
+ * formats on its first boot. Never calibration (0x00F000) or the update area (0x300000); the fonts, screens, text
+ * pack, SSTV and languages stay (the install's parts rewrite them).
  */
-export function earlierBackupProblem(fresh: CheckLike, radioUid: string, file: CheckLike, fileUid: string): string {
-  if (fresh.pending_update)
-    return "a stock phone or Bluetooth update is waiting in this radio: let stock finish or clear that update first, then back up again.";
-  if (file.problems.length) return file.problems[0].replace(/^./, (c) => c.toLowerCase()) + ".";
-  if (!uidKey(fileUid)) return "it doesn't say which radio it is from (an older .bin without the ID in its name): use the .fbin Console saved.";
-  if (uidKey(fileUid) !== uidKey(radioUid)) return "it is another radio's backup, not this radio's.";
-  if (file.size !== fresh.size) return `it is ${file.size / 1048576} MB; this radio's chip is ${fresh.size / 1048576} MB.`;
-  if (!file.cal_crc32 || file.cal_crc32 !== fresh.cal_crc32) return "its calibration isn't the one on this radio now.";
-  return "";
+/** Never in a clean start: TRIMS and the SSB patch. */
+export const CLEAN_KEEP: readonly [number, number][] = [
+  [0x003000, 0x004000],
+  [0x008000, 0x00c000],
+];
+
+export const CLEAN_RANGES: readonly [number, number][] = [
+  [0x000000, 0x003000], // layout header, SETTINGS
+  [0x004000, 0x008000], // PRESETS, HF_STATE, SATELLITES
+  [0x00c000, 0x00d000], // PAGER_NAMES
+  [0x00e000, 0x00f000], // the migration mark
+  [0x010000, 0x090000], // CHANNELS, ZONES, APRS, CONTACTS, HEARD, MESSAGES, WAYPOINTS (and layout 2's data, 0x02C000-0x08D000)
+  [0x1e0000, 0x200000], // layout 2's second region
+  [0x2c0000, 0x300000], // EVENT_LOG and the scratch ring
+];
+
+/** The clean start's ranges inside a chip of `size` bytes and the radio's own writable ranges (its START answer),
+ *  sector by sector as they overlap. */
+export function cleanRanges(size: number, radio: readonly [number, number][]): [number, number][] {
+  const out: [number, number][] = [];
+  for (const [s, e] of CLEAN_RANGES)
+    for (const [rs, re] of radio) {
+      const a = Math.max(s, rs);
+      const b = Math.min(e, re, size, 0x300000);
+      if (a < b && !(a < 0x010000 && b > 0x00f000)) out.push([a, b]);
+    }
+  return out;
+}
+
+/** `backup` with the clean start's ranges erased (0xFF) and every other byte as it was. */
+export function cleanImage(backup: Uint8Array, ranges: readonly [number, number][]): Uint8Array {
+  const c = new Uint8Array(backup);
+  for (const [s, e] of ranges) c.fill(0xff, s, e);
+  return c;
 }

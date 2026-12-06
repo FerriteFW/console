@@ -35,11 +35,25 @@
     location.hash = "#/firmware";
   }
   /** The backup found Ferrite: the cable goes to Update, which sends Ferrite through the bootloader (ferrite#421). */
-  function updateInstead() {
+  let freshOk = $state(false);
+
+  /** BACKUP-2.3: Start fresh's "Save a codeplug first": the cable goes back to Console's usual connection and the
+   *  Channels page opens, where File › Save as… saves it; Install is started again after. */
+  async function saveCodeplugFirst() {
     const t = I.handToUpdate();
     if (!t) return;
+    await radio.handBack(t).catch(() => {});
+    close();
+    location.hash = "#/channels";
+  }
+
+  /** BACKUP-1.6: Ferrite answered at connect: the cable becomes Console's usual connection, and Update takes it from
+   *  there as for any radio running Ferrite (nothing was backed up or written here). */
+  async function updateInstead() {
+    const t = I.handToUpdate();
+    if (!t) return;
+    await radio.handBack(t).catch(() => {});
     toUpdate();
-    void firmware.fromInstall(t);
   }
 
   async function checkSaved(e: Event) {
@@ -120,7 +134,34 @@
     {:else if step === 2}
       <h3>Back up the radio</h3>
       {#if I.connected}<p class="sub">Connected: <span data-k="port">{I.label}</span>.</p>{/if}
-      {#if I.backupStep === "idle"}
+      {#if I.backupStep === "idle" && I.ferriteAnswered && I.connected}
+        <div class="note" role="status" data-k="ferrite-answered">
+          <p><strong>This radio runs Ferrite ({I.ferriteAnswered}): use Update.</strong> Install is for a radio that doesn't run Ferrite. Update keeps your channels and settings.</p>
+          <div class="row">
+            <button class="btn" onclick={close}>Cancel</button>
+            <button class="btn primary" disabled={I.running} onclick={updateInstead}>Go to Update</button>
+          </div>
+          <details class="fresh" data-k="start-fresh">
+            <summary>Start fresh: erase everything and reinstall…</summary>
+            <p class="warn">This erases every channel, zone, setting, contact and message on the radio, then installs Ferrite as on a new radio. Its SSB patch stays. Console backs the radio up first, as for any install.</p>
+            <div class="row">
+              <button class="btn" disabled={I.running} onclick={saveCodeplugFirst}>Save a codeplug first</button>
+            </div>
+            <label class="tick"><input type="checkbox" bind:checked={freshOk} data-k="fresh-ok" /> I understand this erases all channels, zones, settings and messages on the radio</label>
+            <div class="row">
+              <button class="btn danger" disabled={!freshOk || I.running} onclick={() => I.beginStartFresh()}>Erase everything and reinstall</button>
+            </div>
+          </details>
+        </div>
+      {:else if I.backupStep === "idle" && I.updateMode && I.connected}
+        <div class="note" role="status" data-k="update-mode">
+          <p><strong>Your radio is in update mode.</strong> If it runs Ferrite, turn it off and on normally and connect again, so Console can keep your channels and settings. If it runs stock or another firmware, go on.</p>
+          <div class="row">
+            <button class="btn" disabled={I.running} onclick={() => I.recheckRadio()}>Connect again</button>
+            <button class="btn primary" disabled={I.running} onclick={() => I.goOnFromUpdateMode()}>Go on</button>
+          </div>
+        </div>
+      {:else if I.backupStep === "idle"}
         <p>Console loads a small read-only reader into the radio, reads all 4 MB of its flash and checks it against the radio's own CRC. About 4 minutes.</p>
         {#if I.readerProblem}<p class="warn" role="alert" data-k="reader-problem">{I.readerProblem}</p>{:else}{@render err("backup")}{/if}
         <div class="row">
@@ -129,20 +170,6 @@
         </div>
       {:else if I.backupStep === "running"}
         {@render progress()}
-      {:else if I.backupStep === "failed" && I.ferriteOnRadio && I.connected}
-        <div class="note" role="status" data-k="ferrite-on-radio">
-          <p><strong>This radio has had Ferrite on it.</strong> Its memory chip still holds Ferrite's channels and settings (stock firmware doesn't clear them), so this backup can't take the radio back to stock. Nothing was written to the radio.</p>
-          <p><strong>Back to Ferrite:</strong> Update puts Ferrite on the radio again, with the channels and settings the chip holds.</p>
-          <div class="row">
-            <button class="btn" onclick={close}>Cancel</button>
-            <button class="btn primary" disabled={I.running} onclick={updateInstead}>Update Ferrite</button>
-          </div>
-          <p><strong>Or keep a way back to stock:</strong> pick the backup you saved before Ferrite was first installed on this radio. Install then goes on with it.{#if I.uid} Its name has this radio's ID: <span class="mono" data-k="note-uid">{I.uid}</span>.{/if}</p>
-          <div class="row">
-            <label class="btn" data-k="earlier-backup">Use my backup from before Ferrite…<input type="file" hidden accept=".fbin,.bin" aria-label="Backup from before Ferrite" onchange={(e) => { const el = e.currentTarget as HTMLInputElement; const f = el.files?.[0]; el.value = ""; if (f) void I.useEarlierBackup(f); }} /></label>
-          </div>
-          {#if I.earlierError}<p class="warn" role="alert" data-k="earlier-error">{I.earlierError}</p>{/if}
-        </div>
       {:else if I.backupStep === "failed"}
         {@render err("backup")}
         <p class="sub">Nothing was written to the radio. Turn it off and on if it doesn't answer, then try again.</p>
@@ -225,6 +252,18 @@
         <p class="sub" data-k="ssb">No SSB patch found on the radio. Ferrite installs without it, so USB, LSB and CW stay hidden. You can add them later in Firmware › Add SSB, with your stock .BTF file.</p>
       {/if}
       {#if I.installStep === "idle"}
+        {#if I.leftover}
+          <div class="note warn-box" role="status" data-k="leftover">
+            {#if I.startFresh}
+            <p><strong>Start fresh: everything on the radio will be erased.</strong> Every channel, zone, setting, contact and message goes; Ferrite then starts as on a new radio. Its SSB patch stays. The backup you just saved still holds what was there. Erasing takes about half a minute more.</p>
+            {:else}
+            <p><strong>Old Ferrite data is on this radio's chip and will be erased.</strong> It is from an earlier Ferrite install, and other firmware may have written over it since, so it can't be trusted: Ferrite starts fresh. Your channels from then aren't kept: load a saved codeplug in Console afterwards. The backup you just saved still holds the old data. Erasing takes about half a minute more.</p>
+            <p>If this radio runs Ferrite and works, stop here: start it normally and use Update.</p>
+            <p class="sub">This backup can't take the radio back to stock. Keep the backup from before Ferrite for that.</p>
+            {/if}
+            <label class="tick"><input type="checkbox" bind:checked={I.eraseOk} data-k="erase-ok" /> Erase the old Ferrite data and install</label>
+          </div>
+        {/if}
         {#if I.installBlock}
           <p class="warn" data-k="install-block">{I.installBlock}</p>
         {:else}
@@ -238,7 +277,7 @@
         <div class="row">
           <button class="btn" onclick={close}>Cancel</button>
           {#if I.connected || elsewhere}
-            <button class="btn primary" disabled={!!I.installBlock || I.running} onclick={() => I.install()}>Install Ferrite</button>
+            <button class="btn primary" disabled={!!I.installBlock || I.running} onclick={() => I.install()}>{I.leftover ? "Erase old data and install" : "Install Ferrite"}</button>
           {:else}
             <!-- The cable was let go (unplugged, or the wizard closed): connect again here, then Install. -->
             {#if bridge}<button class="btn" disabled={radio.phase !== "idle"} onclick={() => I.connect("bridge")}>Bridge</button>{/if}
@@ -412,6 +451,20 @@
   }
   .note .notes {
     margin-top: 6px;
+  }
+  .btn.danger {
+    border-color: var(--bad, #c0392b);
+    color: var(--bad, #c0392b);
+  }
+  .fresh summary {
+    cursor: pointer;
+    margin-top: 0.75rem;
+  }
+  .tick {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+    margin: 0.5rem 0;
   }
   .warn-box {
     border-color: var(--amber);
