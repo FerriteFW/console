@@ -1,7 +1,7 @@
 // src/lib/installGuard.ts: the Install page's guards over the owner's stock data (console#81, console#82).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { installIdProblem, otherRadio, restoreProgress, stockOnlyAllowed, uidKey } from "../../src/lib/installGuard.ts";
+import { earlierBackupProblem, installIdProblem, otherRadio, restoreProgress, stockOnlyAllowed, uidKey } from "../../src/lib/installGuard.ts";
 
 const MINE = "N0EQ8 0R081 H4T84 MXM3G";
 const OTHER = "7D440 123AB CDEF0 12345";
@@ -43,4 +43,17 @@ test("BACKUP-8.1: stock alone only after every range is read back and stock star
   assert.equal(stockOnlyAllowed({ ...p, stockBlocks: 0 }), false, "the bootloader window missed: Ferrite may have started");
   assert.equal(stockOnlyAllowed(restoreProgress()), false, "nothing done");
   assert.equal(stockOnlyAllowed({ ...p, ranges: 0, verified: 0 }), false, "no ranges is no proof");
+});
+
+test("BACKUP-2.2: a chip with Ferrite's storage: the backup from before Ferrite stands in when it is this radio's", () => {
+  const fresh = { size: 4 << 20, cal_crc32: "1A2B3C4D", pending_update: false, problems: ["this is a backup of a radio running Ferrite"] };
+  const old = { size: 4 << 20, cal_crc32: "1A2B3C4D", pending_update: false, problems: [] as string[] };
+  assert.equal(earlierBackupProblem(fresh, MINE, old, MINE), "");
+  assert.equal(earlierBackupProblem(fresh, MINE, old, MINE.toLowerCase()), "", "the ID as typed or written");
+  assert.match(earlierBackupProblem(fresh, MINE, old, OTHER), /another radio/);
+  assert.match(earlierBackupProblem(fresh, MINE, old, ""), /doesn't say which radio/);
+  assert.match(earlierBackupProblem(fresh, MINE, { ...old, cal_crc32: "00000000" }, MINE), /calibration/);
+  assert.match(earlierBackupProblem(fresh, MINE, { ...old, size: 2 << 20 }, MINE), /2 MB; this radio's chip is 4 MB/);
+  assert.match(earlierBackupProblem(fresh, MINE, { ...old, problems: ["This is a backup of a radio running Ferrite"] }, MINE), /^this is a backup of a radio running Ferrite\.$/, "a later backup won't do");
+  assert.match(earlierBackupProblem({ ...fresh, pending_update: true }, MINE, old, MINE), /update is waiting/);
 });

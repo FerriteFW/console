@@ -62,7 +62,7 @@ import { writeParts } from "./parts";
 import { devOpts } from "./devopts.svelte";
 import { Link, TimeoutError } from "./link";
 import { batteryAllows, batteryCheck } from "./batteryGuard";
-import { installIdProblem, otherRadio, readerProblem as readerProblemOf, restoreProgress, stockOnlyAllowed, uidKey } from "./installGuard";
+import { earlierBackupProblem, installIdProblem, otherRadio, readerProblem as readerProblemOf, restoreProgress, stockOnlyAllowed, uidKey } from "./installGuard";
 import { cablePrefs } from "./cablePrefs.svelte";
 import { radio } from "./radio.svelte";
 import { sleep, type Transport } from "./transport/types";
@@ -747,10 +747,62 @@ class Install {
     this.label = this.t.label || (how === "bridge" ? "Bridge" : "Cable");
   }
 
-  /** The backup is of a radio already running Ferrite (`check_backup`): Install can't go on, Update can. The reader
-   *  runs in Ferrite's place by now, so the radio needs Ferrite sent again (ferrite#421). */
+  /** The chip holds Ferrite's storage (`check_backup`, BACKUP-1.4): Ferrite is on the radio, or was and stock firmware
+   *  went back over it (which leaves the chip as Ferrite had it, ferrite#446). Not a failure: Update puts Ferrite back
+   *  with what the chip holds (the reader runs in place of either firmware by now, ferrite#421), or the owner's backup
+   *  from before Ferrite stands in for this one ([`useEarlierBackup`], BACKUP-2.2). */
   get ferriteOnRadio(): boolean {
     return this.backupStep === "failed" && !!this.check?.problems.some((p) => p.includes("radio running Ferrite"));
+  }
+
+  /** Why the picked backup from before Ferrite can't stand in ([`useEarlierBackup`]), or "". */
+  earlierError = $state("");
+
+  /**
+   * BACKUP-2.2 (ferrite#446): the backup the owner saved before Ferrite was first installed, in place of one that found
+   * Ferrite's storage: a stock backup of this radio (its ID, its calibration as read now, its chip size). It is
+   * saved already (it is the owner's file), so Install goes on to its next step.
+   */
+  async useEarlierBackup(f: File) {
+    const fresh = this.check;
+    this.earlierError = "";
+    if (!fresh || !this.ferriteOnRadio) return;
+    const b = new Uint8Array(await f.arrayBuffer());
+    await loadCore();
+    let spi = b;
+    let fileUid = "";
+    let marker: Uint8Array | null = null;
+    let icons: Uint8Array | null = null;
+    if (isZip(b)) {
+      try {
+        const o = await openFbin(b);
+        [spi, fileUid, marker, icons] = [o.spi, o.manifest.radio_id, o.marker, o.icons];
+      } catch (e) {
+        this.earlierError = `${f.name}: ${(e as Error).message}.`;
+        return;
+      }
+    }
+    const c = backupCheck(spi);
+    fileUid ||= ids.get(c.sha256) ?? nameUid(f.name) ?? "";
+    const why = earlierBackupProblem(fresh, this.uid, c, fileUid);
+    debugLog(`backup: ${f.name} offered from before Ferrite: ${why || "taken"}`);
+    if (why) {
+      this.earlierError = `${f.name}: ${why}`;
+      return;
+    }
+    this.backup = spi;
+    this.check = c;
+    this.backupFile = isZip(b) ? b : null;
+    this.backupName = f.name;
+    this.marker = marker ?? markers.get(c.sha256) ?? nameMarker(f.name);
+    this.markerRead = !!this.marker;
+    if (icons && iconsPlausible(icons)) [this.icons, this.iconsStock] = [icons, true];
+    this.backupStep = "done";
+    this.downloaded = true;
+    this.saved = true;
+    this.savedWhere = f.name;
+    this.error = "";
+    this.errorAt = "";
   }
 
   /** The cable for Update, held as it is (the radio stays on the reader, ready for the bootloader); Install lets go
@@ -894,7 +946,9 @@ class Install {
     this.backup = null;
     const w = this.wire;
     try {
+      debugLog("backup: step: the reader into the radio");
       await this.flash(FirmwareUpdate.reader(this.readerFile.bytes), "the reader");
+      debugLog("backup: step: waiting for the reader's prompt");
       this.message = "Waiting for the reader to start…";
       await this.readerPrompt();
       // The radio's screen says "Backing up your radio" (BACKUP-9.4; an older hwtest reader doesn't know `reader`:
@@ -929,11 +983,15 @@ class Install {
       // BACKUP-12.3: stock's menu icons (MCU 0x08080000, 161 KB), which every Ferrite image writes over: read only,
       // about 35 s. Taken whole through the sink (the text keeps 8 KB).
       this.message = "Reading stock's menu icons (about 35 s)…";
+      debugLog("backup: step: the menu icons");
       this.icons = await this.readIcons(w);
       this.iconsStock = !!this.icons && iconsPlausible(this.icons);
       debugLog(`backup: menu icons ${this.icons ? `read, ${this.iconsStock ? "stock's tiles" : "not stock's (Ferrite's code or blank)"}` : "not read"}`);
+      debugLog("backup: step: the SSB patch");
       await this.ssbFromStock(w);
+      debugLog("backup: step: the whole chip");
       let data = await this.readChip(chip.size);
+      debugLog(`backup: step: the chip read (${data.length} B); the radio's flashcrc`);
       this.message = "Checking: the radio's own CRC of the whole chip (about a minute)…";
       w.clear();
       await w.write("flashcrc\r");
@@ -958,11 +1016,13 @@ class Install {
         );
       this.backup = data;
       this.check = c;
+      debugLog(`backup: step: checked (${c.problems.length ? c.problems.map((p) => p.slice(0, 60)).join(" | ") : "no problems"}); the file`);
       this.backupName = backupName(this.uid, stamp(), this.marker).replace(/\.bin$/, ".fbin");
       this.backupFile = await fbin(data, c.crc32, c.sha256, this.uid, this.chip, this.marker, this.iconsStock ? this.icons : null, this.ssbRadio);
       ids.put(c.sha256, this.uid);
       if (this.marker) markers.put(c.sha256, this.marker);
       if (this.icons && this.iconsStock) await iconStore.put(c.sha256, this.icons);
+      debugLog("backup: step: done");
       this.message = "";
       this.backupStep = c.problems.some((p) => !p.startsWith("a stock phone")) ? "failed" : "done";
       if (this.backupStep === "failed") {
@@ -1306,6 +1366,7 @@ class Install {
   /** BACKUP-2.1: the backup as if never taken (another radio, or the cable let go): the next install needs its own. */
   private forgetBackup() {
     this.backupStep = "idle";
+    this.earlierError = "";
     this.saved = false;
     this.savedWhere = "";
     this.downloaded = false;

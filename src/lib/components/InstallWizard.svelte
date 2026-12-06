@@ -131,12 +131,17 @@
         {@render progress()}
       {:else if I.backupStep === "failed" && I.ferriteOnRadio && I.connected}
         <div class="note" role="status" data-k="ferrite-on-radio">
-          <p><strong>This radio already runs Ferrite: update it instead.</strong> Install is for a radio on its stock firmware.</p>
-          <p class="sub">Console's reader is on the radio now in Ferrite's place, so Update sends Ferrite again through the bootloader. Your channels and settings stay.</p>
+          <p><strong>This radio has had Ferrite on it.</strong> Its memory chip still holds Ferrite's channels and settings (stock firmware doesn't clear them), so this backup can't take the radio back to stock. Nothing was written to the radio.</p>
+          <p><strong>Back to Ferrite:</strong> Update puts Ferrite on the radio again, with the channels and settings the chip holds.</p>
           <div class="row">
             <button class="btn" onclick={close}>Cancel</button>
             <button class="btn primary" disabled={I.running} onclick={updateInstead}>Update Ferrite</button>
           </div>
+          <p><strong>Or keep a way back to stock:</strong> pick the backup you saved before Ferrite was first installed on this radio. Install then goes on with it.{#if I.uid} Its name has this radio's ID: <span class="mono" data-k="note-uid">{I.uid}</span>.{/if}</p>
+          <div class="row">
+            <label class="btn" data-k="earlier-backup">Use my backup from before Ferrite…<input type="file" hidden accept=".fbin,.bin" aria-label="Backup from before Ferrite" onchange={(e) => { const el = e.currentTarget as HTMLInputElement; const f = el.files?.[0]; el.value = ""; if (f) void I.useEarlierBackup(f); }} /></label>
+          </div>
+          {#if I.earlierError}<p class="warn" role="alert" data-k="earlier-error">{I.earlierError}</p>{/if}
         </div>
       {:else if I.backupStep === "failed"}
         {@render err("backup")}

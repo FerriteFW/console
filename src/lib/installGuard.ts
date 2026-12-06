@@ -70,3 +70,23 @@ export function readerProblem(hasReader: boolean, problems: readonly string[] | 
   if (!problems?.length) return "";
   return `Console can't take the backup: the reader image is refused (${problems.join("; ")}). Close this and fix it under Advanced on the Install page.`;
 }
+
+/** What a backup check says, as far as [`earlierBackupProblem`] needs it. */
+export type CheckLike = { size: number; cal_crc32: string; pending_update: boolean; problems: readonly string[] };
+
+/**
+ * BACKUP-2.2 (ferrite#446): the radio's chip still holds Ferrite's storage (Ferrite, then stock again), so the new
+ * backup can't be the way back to stock: the owner's backup from before Ferrite stands in, when it is a stock
+ * backup of this radio (same ID, same calibration, same chip size) and nothing waits in the radio now. "" when it
+ * can; else why not, in a sentence.
+ */
+export function earlierBackupProblem(fresh: CheckLike, radioUid: string, file: CheckLike, fileUid: string): string {
+  if (fresh.pending_update)
+    return "a stock phone or Bluetooth update is waiting in this radio: let stock finish or clear that update first, then back up again.";
+  if (file.problems.length) return file.problems[0].replace(/^./, (c) => c.toLowerCase()) + ".";
+  if (!uidKey(fileUid)) return "it doesn't say which radio it is from (an older .bin without the ID in its name): use the .fbin Console saved.";
+  if (uidKey(fileUid) !== uidKey(radioUid)) return "it is another radio's backup, not this radio's.";
+  if (file.size !== fresh.size) return `it is ${file.size / 1048576} MB; this radio's chip is ${fresh.size / 1048576} MB.`;
+  if (!file.cal_crc32 || file.cal_crc32 !== fresh.cal_crc32) return "its calibration isn't the one on this radio now.";
+  return "";
+}

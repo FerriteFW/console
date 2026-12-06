@@ -404,7 +404,7 @@ test("install: a backup of a radio already on Ferrite offers Update, which sends
   const w = wizard(page);
   await w.getByRole("button", { name: "Back up the radio" }).click();
   const note = w.locator('[data-k="ferrite-on-radio"]');
-  await expect(note).toContainText("This radio already runs Ferrite: update it instead.", { timeout: 90_000 });
+  await expect(note).toContainText("This radio has had Ferrite on it.", { timeout: 90_000 });
   await expect(w.getByRole("button", { name: "Try again" })).toHaveCount(0);
   await note.getByRole("button", { name: "Update Ferrite" }).click();
   await expect(w).toHaveCount(0);
@@ -417,6 +417,43 @@ test("install: a backup of a radio already on Ferrite offers Update, which sends
   expect(rs[1].errors).toEqual([]);
   const log = (await page.evaluate(() => (window as any).ferrite.debugLines())).join("\n");
   expect(log).toContain("install: the cable handed to Update");
+});
+
+/** BACKUP-2.2 (ferrite#446): Ferrite, then stock firmware again, leaves Ferrite's storage on the chip, so a new backup
+ *  can't be the way back to stock. Not a failure: the owner's backup from before Ferrite stands in when it is this
+ *  radio's (another radio's is refused, and says so), and Install goes on with it as the saved backup. */
+test("install: a chip with Ferrite's storage takes the backup from before Ferrite (ferrite#446)", async ({ page }) => {
+  const clean = chip();
+  const flash = Buffer.from(clean);
+  const h = Buffer.alloc(20, 0xff);
+  h.writeUInt32LE(0x54525246, 0);
+  h.writeUInt16LE(3, 4);
+  h.writeUInt32LE(crc32(h.subarray(0, 16)) >>> 0, 16);
+  h.copy(flash, 0);
+  const flashPath = join(dir(), "flash-after-stock.bin");
+  writeFileSync(flashPath, flash);
+  setMode({ flash: flashPath });
+  await serveRelease(page);
+  await open(page);
+  const w = wizard(page);
+  await w.getByRole("button", { name: "Back up the radio" }).click();
+  const note = w.locator('[data-k="ferrite-on-radio"]');
+  await expect(note).toContainText("Its memory chip still holds Ferrite's channels and settings", { timeout: 90_000 });
+  await expect(w.getByRole("button", { name: "Try again" })).toHaveCount(0);
+  await expect(w.getByRole("alert").filter({ hasText: "radio running Ferrite" })).toHaveCount(0); // not shown as an error
+  await page.getByLabel("Backup from before Ferrite").setInputFiles({ name: named("248H2 49248 H24CS K6CSG"), mimeType: "application/octet-stream", buffer: clean });
+  await expect(w.locator('[data-k="earlier-error"]')).toContainText("another radio's backup");
+  const mine = (await note.locator('[data-k="note-uid"]').textContent()) ?? "";
+  expect(mine).toMatch(/^[0-9A-Z]{5}( [0-9A-Z]{5}){3}$/);
+  await page.getByLabel("Backup from before Ferrite").setInputFiles({ name: named(mine), mimeType: "application/octet-stream", buffer: flash });
+  await expect(w.locator('[data-k="earlier-error"]')).toContainText("radio running Ferrite");
+  await page.getByLabel("Backup from before Ferrite").setInputFiles({ name: named(mine), mimeType: "application/octet-stream", buffer: clean });
+  await expect(note).toHaveCount(0);
+  await expect(w.locator('[data-k="saved"]')).toContainText(named(mine));
+  const log = (await page.evaluate(() => (window as any).ferrite.debugLines())).join("\n");
+  expect(log).toContain("offered from before Ferrite: taken");
+  expect(log).toContain("backup: step: the whole chip");
+  expect(results().length).toBe(1); // the reader only: nothing written
 });
 
 test("back to stock: the backup into Ferrite's ranges, never calibration or the update area, then the stock file (a renamed backup needs the radio's ID typed)", async ({ page }, info) => {
