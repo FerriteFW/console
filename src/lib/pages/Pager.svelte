@@ -172,6 +172,7 @@
       {/if}
     </div>
     {#if settings.error}<div class="pg-banner">{settings.error}</div>{/if}
+  {#if settings.lengthNote}<div class="pg-banner" data-k="length-note">{settings.lengthNote}</div>{/if}
     {#if groups.length}
       <SettingRows {groups} {dirty} refused={settings.refused} {busy} index={false} change={(id, v) => settings.change(id, v)} />
       <p class="dim foot">Decode on puts slot C in Pager mode, in place of APRS. The same settings are in Radio Settings, MENU 0 4 2.</p>

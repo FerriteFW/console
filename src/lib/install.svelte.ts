@@ -519,7 +519,7 @@ class Install {
     }
     if (m.ferrite) {
       const b = await this.fetchChecked(m.ferrite);
-      if (b) {
+      if (b && !this.pickedFile()) {
         this.release = m.ferrite;
         this.setFerrite({ name: m.ferrite.file, bytes: b }, "bundled", m.ferrite.minisig ?? null);
       }
@@ -553,7 +553,7 @@ class Install {
     }
     const r: Release = { version: n.usable.version, file: n.usable.file, sha256: n.usable.sha256 };
     const b = await this.fetchChecked(r, n.usable.url);
-    if (b) {
+    if (b && !this.pickedFile()) {
       this.release = r;
       this.setFerrite({ name: r.file, bytes: b }, "bundled", null);
       this.ferriteFromFeed = true;
@@ -578,6 +578,14 @@ class Install {
 
   /** A signature that doesn't verify refuses the image like a failed check. A .ffw (UPD-21, UPD-24) is checked
    *  whole by the core first (its signature, every hash, each part's target); its image then as a .btf. */
+  /** A Ferrite file the owner picked (Advanced) while the release was still on its way: it stays, and the release
+   *  that arrives after it is dropped (the owner's choice is never swapped for another image unsaid). */
+  private pickedFile() {
+    const picked = this.ferriteOrig?.source === "file";
+    if (picked) debugLog("install: the release arrived after a picked file: the file stays");
+    return picked;
+  }
+
   setFerrite(p: Picked, source: "bundled" | "file", minisig: string | null) {
     this.ferriteOrig = { p, source, minisig };
     if (source === "file") this.ferriteFromFeed = false; // a re-check of the same release keeps where it came from
@@ -1488,6 +1496,7 @@ class Install {
         }
         throw new Error(why);
       }
+      debugLog(`install: the image: ${this.ferrite!.name}, ${this.ferrite!.bytes.length} B (${this.ferriteSource === "file" ? "a picked file" : this.ferriteFromFeed ? "ferritefw.dev's release" : "the bundled release"})`);
       const update = FirmwareUpdate.ferrite(this.ferrite!.bytes, this.patch ?? undefined);
       if (this.leftover) await this.cleanStart(update);
       else await this.flash(update, "Ferrite");

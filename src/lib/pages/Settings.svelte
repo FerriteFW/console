@@ -117,6 +117,7 @@
     {/if}
   </div>
   {#if settings.error}<div class="banner">{settings.error}</div>{/if}
+  {#if settings.lengthNote}<div class="banner warn" data-k="length-note">{settings.lengthNote}</div>{/if}
   {#if notice}<div class="banner ok" aria-live="polite">{notice} <button class="x" aria-label="Dismiss" onclick={() => (notice = "")}>✕</button></div>{/if}
   {#each view?.notes ?? [] as n, i (i)}<div class="banner warn">{n}</div>{/each}
 
