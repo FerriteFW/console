@@ -30,8 +30,9 @@ test("nicFW over Ferrite's data: backed up, erased once ticked, a missed bootloa
   await go.click();
 
   // The bootloader window after the erase missed: the radio turned off as it restarts.
+  // "Restarting into the bootloader…" shows for a moment only; with no one to miss the window, Done comes next.
   const restarting = w.getByText("Erased and read back. Restarting into the bootloader…");
-  await byHand(page, w, restarting, 15 * 60_000);
+  await byHand(page, w, process.env.FERRITE_RADIO_WINDOW === "1" ? restarting : page.getByRole("region", { name: "Installed" }), 15 * 60_000);
   // The missed window needs the radio off within a second or two of this (FERRITE_RADIO_WINDOW=1, someone right at it).
   if (process.env.FERRITE_RADIO_WINDOW === "1") say("Turn black off now. Leave it off.", true);
   const done = page.getByRole("region", { name: "Installed" });
