@@ -18,6 +18,7 @@
     "radio": "playwright test -c playwright.radio.config.ts",
     "tauri": "tauri",
     "bundle-firmware": "node scripts/bundle-firmware.mjs",
+    "build:web-release": "npm run build && node tools/check-bundle.mjs dist/firmware/manifest.json",
     "build:dev": "npm run wasm && npm run fonts && VITE_DEV_TOOLS=1 vite build",
     "build:single": "npm run wasm && npm run fonts && vite build --mode single",
     "build:app": "npm run wasm && npm run fonts && vite build --mode app"
