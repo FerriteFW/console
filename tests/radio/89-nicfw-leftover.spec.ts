@@ -5,11 +5,11 @@
 // Then the run's backup goes back on.
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
-import { connect, disconnect, openConsole, shot } from "../e2e/helpers";
+import { disconnect, openConsole, shot } from "../e2e/helpers";
 import { backUpAndSave, byHand, debugLog, done as handDone, flashMcuOnly, lockups, openInstall, say } from "./clean";
 import { everythingFile, expect, nicfwBtf, stockBtf, test, stockMark } from "./radio";
 import { existsSync, writeFileSync } from "node:fs";
-import { finishSetup, inSetup, restoreRun } from "./restore";
+import { connectFresh, finishSetup, inSetup, restoreRun } from "./restore";
 
 test.skip(!lockups(), "the clean-install stages: FERRITE_RADIO_FLASH=1 FERRITE_RADIO_LOCKUPS=1, someone at the radio");
 test.setTimeout(60 * 60_000);
@@ -58,7 +58,7 @@ test("nicFW over Ferrite's data: backed up, erased once ticked, a missed bootloa
   expect(await inSetup(page), "the radio starts its first-run Setup").toBe(true);
   // nicFW's flash left the SPI chip alone, so the patch stock put there should still be on it; if not, Add SSB.
   await openConsole(page, "firmware");
-  await connect(page, 60_000);
+  await connectFresh(page);
   const card = page.getByRole("region", { name: "SSB" });
   const held = card.locator('[data-k="ssb-held"]');
   await expect(held).toContainText(/This radio has (no )?SSB/, { timeout: 30_000 });

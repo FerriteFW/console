@@ -6,6 +6,13 @@ import { rmSync, writeFileSync } from "node:fs";
 import { connect, disconnect, openConsole, screenId, shot, state } from "../e2e/helpers";
 import { everythingFile, expect, type Oracle, restoredMark, startSnapshot, stockMark } from "./radio";
 
+/** Connected afresh: a page still connected from the install (its Done step connects as usual) disconnects first. */
+export async function connectFresh(page: Page) {
+  const off = page.getByRole("button", { name: "Disconnect" });
+  if (await off.isVisible().catch(() => false)) await disconnect(page);
+  await connectFresh(page);
+}
+
 /** The open page's Write to radio…: the backup kept, every change written, read back. */
 async function writeAll(page: Page, holds: string, radioOnly?: string) {
   const dialog = page.getByRole("dialog");
@@ -44,7 +51,7 @@ function backupRegion(): string {
  *  channels it began with. */
 export async function restoreRun(page: Page, oracle: Oracle, info: TestInfo, tag = "85") {
   await openConsole(page, "settings");
-  await connect(page, 60_000);
+  await connectFresh(page);
   // A fresh Ferrite on stock's data may first ask to finish setting up its storage: that's for Alex, by hand.
   await expect(page.getByRole("alert", { name: "Finish the update" })).toHaveCount(0);
   // Just installed: the radio waits in its first-run Setup, with no region yet (LINK-21.4's case).
@@ -82,7 +89,7 @@ export async function restoreRun(page: Page, oracle: Oracle, info: TestInfo, tag
 export async function finishSetup(page: Page, info: TestInfo, tag = "85"): Promise<boolean> {
   const region = backupRegion();
   await openConsole(page, "live");
-  await connect(page, 60_000);
+  await connectFresh(page);
   await expect.poll(async () => (await setupNow(page)).id, { timeout: 30_000 }).not.toBeNull();
   if ((await setupNow(page)).id !== "Setup") {
     await disconnect(page);
@@ -120,7 +127,7 @@ export async function finishSetup(page: Page, info: TestInfo, tag = "85"): Promi
 /** True when the radio is in its first-run Setup (a clean install formatted it). */
 export async function inSetup(page: Page): Promise<boolean> {
   await openConsole(page, "live");
-  await connect(page, 60_000);
+  await connectFresh(page);
   await expect.poll(async () => (await setupNow(page)).id, { timeout: 30_000 }).not.toBeNull();
   const id = (await setupNow(page)).id;
   await disconnect(page);

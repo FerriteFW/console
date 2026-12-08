@@ -4,11 +4,11 @@
 // the backup completes and is saved, the old data is named, and Install waits for its tick, then erases Ferrite's
 // data and installs. The cable is pulled during the erase (the person at the radio does it when asked): Install
 // again finds the restorer still running and goes on. Then the run's backup goes back on.
-import { connect, disconnect, openConsole, shot } from "../e2e/helpers";
+import { disconnect, openConsole, shot } from "../e2e/helpers";
 import { backUpAndSave, byHand, debugLog, done as handDone, flashMcuOnly, lockups, openInstall, say } from "./clean";
 import { everythingFile, expect, stockBtf, test, stockMark } from "./radio";
 import { existsSync, writeFileSync } from "node:fs";
-import { finishSetup, inSetup, restoreRun } from "./restore";
+import { connectFresh, finishSetup, inSetup, restoreRun } from "./restore";
 
 test.skip(!lockups(), "the clean-install stages: FERRITE_RADIO_FLASH=1 FERRITE_RADIO_LOCKUPS=1, someone at the radio");
 test.setTimeout(14 * 60 * 60_000); // it may wait hours for the person at the radio to come back
@@ -62,7 +62,7 @@ test("#446: stock over Ferrite's data; the backup saved, the old data erased onc
   // First boot formats: Setup, no reboot loop; the SSB patch kept.
   expect(await inSetup(page), "the radio starts its first-run Setup").toBe(true);
   await openConsole(page, "firmware");
-  await connect(page, 60_000);
+  await connectFresh(page);
   await expect(page.getByRole("region", { name: "SSB" }).locator('[data-k="ssb-held"]')).toContainText("This radio has SSB", { timeout: 30_000 });
   await disconnect(page);
 

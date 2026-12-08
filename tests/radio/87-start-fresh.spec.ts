@@ -2,11 +2,12 @@
 // behind its barrier (a codeplug offered first, a tick, a button that says what it does), backed up like any install,
 // Ferrite's data erased by the restorer (never calibration, the trims or the SSB patch), Ferrite sent. The radio
 // starts its first-run Setup, empty; the run's backup goes back on and Setup is finished, as an owner does.
-import { connect, disconnect, openConsole, shot } from "../e2e/helpers";
+import { disconnect, openConsole, shot } from "../e2e/helpers";
 import { backUpAndSave, byHand, debugLog, lockups, openInstall } from "./clean";
-import { everythingFile, expect, test, stockMark } from "./radio";
+import { everythingFile, expect, runDir, test, stockMark } from "./radio";
+import { join } from "node:path";
 import { existsSync, writeFileSync } from "node:fs";
-import { finishSetup, inSetup, restoreRun } from "./restore";
+import { connectFresh, finishSetup, inSetup, restoreRun } from "./restore";
 
 test.skip(!lockups(), "the clean-install stages: FERRITE_RADIO_FLASH=1 FERRITE_RADIO_LOCKUPS=1, someone at the radio");
 test.setTimeout(45 * 60_000);
@@ -37,14 +38,17 @@ test("start fresh: the barrier, the backup, Ferrite's data erased, a radio set u
   await byHand(page, w, done, 20 * 60_000);
   await expect(done).toContainText("The radio runs Ferrite v", { timeout: 15 * 60_000 });
   const log = await debugLog(page);
+  writeFileSync(join(runDir, "87-debug.txt"), log); // what Console did, as About › Save debug info has it
   expect(log).toContain("start fresh on Ferrite");
   expect(log).toContain("install: clean start: Ferrite sent");
   await shot(page, info, "87-installed");
 
+  // The image that went on is the one Install was given (the radio's hello says unofficial for a local build).
+  oracle.restart();
   // Set up as new: its first-run Setup, the SSB patch kept.
   expect(await inSetup(page), "the radio starts its first-run Setup").toBe(true);
   await openConsole(page, "firmware");
-  await connect(page, 60_000);
+  await connectFresh(page);
   await expect(page.getByRole("region", { name: "SSB" }).locator('[data-k="ssb-held"]')).toContainText("This radio has SSB", { timeout: 30_000 });
   await disconnect(page);
 
