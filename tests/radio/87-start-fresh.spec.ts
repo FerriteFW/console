@@ -30,7 +30,9 @@ test("start fresh: the barrier, the backup, Ferrite's data erased, a radio set u
   await backUpAndSave(page, w, info, "87");
   const left = w.locator('[data-k="leftover"]');
   await expect(left).toContainText("Start fresh: everything on the radio will be erased");
-  await w.getByRole("button", { name: "Erase old data and install" }).click();
+  const erase = w.getByRole("button", { name: "Erase old data and install" });
+  await expect(erase, "enabled: a restorer is bundled (scripts/bundle-firmware.mjs)").toBeEnabled({ timeout: 30_000 });
+  await erase.click();
   const done = page.getByRole("region", { name: "Installed" });
   await byHand(page, w, done, 20 * 60_000);
   await expect(done).toContainText("The radio runs Ferrite v", { timeout: 15 * 60_000 });

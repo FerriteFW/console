@@ -49,7 +49,7 @@ Console driven as a user drives it, against a real radio. A second program check
 - `*`: `FERRITE_RADIO_FLASH=1 FERRITE_RADIO_STOCK=1` only.
 - `**`: `FERRITE_RADIO_FLASH=1` only.
 - `***`: also `FERRITE_RADIO_NICFW=1` (image: `FERRITE_RADIO_NICFW_BTF`, else `firmware/nicfw950_v6.00.15x.btf`). The backup in radios.toml must be a `.fbin`.
-- `****`: `FERRITE_RADIO_FLASH=1 FERRITE_RADIO_LOCKUPS=1`, with someone at the radio for the power key and the cable (the run prints `>>>` lines). They need the journey's stage-50 backup in `test-results/radio-run/`. Alone: `FERRITE_RADIO_FLASH=1 FERRITE_RADIO_LOCKUPS=1 npm run radio -- tests/radio/8[6-9]-* tests/radio/90-end.spec.ts`.
+- `****`: `FERRITE_RADIO_FLASH=1 FERRITE_RADIO_LOCKUPS=1`, with someone at the radio for the power key and the cable (the run prints `>>>` lines). They need a restorer bundled (`node scripts/bundle-firmware.mjs IMAGE.ffw READER.btf RESTORER.btf`, then `npm run build:dev`) and the journey's stage-50 backup in `test-results/radio-run/`. Alone: `FERRITE_RADIO_FLASH=1 FERRITE_RADIO_LOCKUPS=1 npm run radio -- tests/radio/8[6-9]-* tests/radio/90-end.spec.ts`.
 - The flashing stages never run on the simulator.
 
 ## Without a radio

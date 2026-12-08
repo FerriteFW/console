@@ -11,10 +11,12 @@ import { existsSync, writeFileSync } from "node:fs";
 import { finishSetup, inSetup, restoreRun } from "./restore";
 
 test.skip(!lockups(), "the clean-install stages: FERRITE_RADIO_FLASH=1 FERRITE_RADIO_LOCKUPS=1, someone at the radio");
-test.setTimeout(60 * 60_000);
+test.setTimeout(14 * 60 * 60_000); // it may wait hours for the person at the radio to come back
 
 test("#446: stock over Ferrite's data; the backup saved, the old data erased once ticked, a pulled cable survived", async ({ page, oracle, radio }, info) => {
   expect(existsSync(everythingFile()), "stage 50's backup (run the journey first)").toBe(true);
+  // A break between stages: nothing starts until the person at the radio is back.
+  await handDone(page, "88-go", "Paused before stage 88 (stock over Ferrite's data). Say when you're back at the radio.", 13 * 60 * 60_000);
   writeFileSync(stockMark(), "lockups"); // off Ferrite's data for a while: a rerun keeps the run's start (setup.ts)
   oracle.restart(); // the radio leaves Ferrite
   flashMcuOnly(radio, stockBtf());
@@ -31,6 +33,7 @@ test("#446: stock over Ferrite's data; the backup saved, the old data erased onc
   await expect(w.locator('[data-k="install-block"]')).toContainText("Tick the box");
   await shot(page, info, "88-leftover");
   await w.locator('[data-k="erase-ok"]').check();
+  await expect(go, "enabled: a restorer is bundled (scripts/bundle-firmware.mjs)").toBeEnabled({ timeout: 30_000 });
   await go.click();
 
   // The cable pulled during the erase.

@@ -26,6 +26,7 @@ test("nicFW over Ferrite's data: backed up, erased once ticked, a missed bootloa
   const go = w.getByRole("button", { name: "Erase old data and install" });
   await expect(go).toBeDisabled();
   await w.locator('[data-k="erase-ok"]').check();
+  await expect(go, "enabled: a restorer is bundled (scripts/bundle-firmware.mjs)").toBeEnabled({ timeout: 30_000 });
   await go.click();
 
   // The bootloader window after the erase missed: the radio turned off as it restarts.
