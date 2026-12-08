@@ -1,6 +1,7 @@
 # Ferrite Console
 
 <a href="https://discord.gg/fYygBVD2Kx"><img alt="Discord: chat with us" src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fdiscord.com%2Fapi%2Finvites%2FfYygBVD2Kx%3Fwith_counts%3Dtrue&query=%24.approximate_member_count&label=Discord&logo=discord&logoColor=white&color=5865F2&suffix=%20members"></a>
+<a href="https://buymeacoffee.com/infamy"><img alt="Buy me a coffee" src="https://img.shields.io/badge/Buy%20me%20a%20coffee-FFDD00?logo=buymeacoffee&logoColor=black"></a>
 
 The companion app for [Ferrite](https://github.com/FerriteFW/ferrite), the free firmware for the [Radtel RT-950 Pro](https://www.radtels.com/products/radtel-rt-950-pro-27mhz-tx-rx-10w-walkie-talkie-am-fm-usb-lsb-cw-receive-gps-aprs-wireless-bluetooth-phone-programming-noaa-two-way-radio?ref=FERRITEFW&variant=44669996794064) (affiliate link: buying through it supports Ferrite at no extra cost to you).
 
@@ -16,6 +17,8 @@ The companion app for [Ferrite](https://github.com/FerriteFW/ferrite), the free 
 3. **Install Ferrite** from the Install page. It backs up the whole radio first, then installs the Ferrite release built into the app.
 
 Help: the [Ferrite Discord](https://discord.gg/fYygBVD2Kx). Bugs: [GitHub issues](https://github.com/FerriteFW/ferrite/issues).
+
+Donations aren't expected, and Console and Ferrite stay free either way. If you want to [buy a coffee](https://buymeacoffee.com/infamy) anyway, thank you.
 
 ## What it does
 
