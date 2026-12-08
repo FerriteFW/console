@@ -55,6 +55,10 @@ test("nicFW over Ferrite's data: backed up, erased once ticked, a missed bootloa
   expect(await debugLog(page)).toContain("install: clean start: Ferrite sent");
   await shot(page, info, "89-installed");
 
+});
+
+// After the install, on a page of its own: the radio set up as new, the SSB patch kept, the run's backup back on.
+test("after the clean install: first-run Setup, SSB kept, restored", async ({ page, oracle }, info) => {
   expect(await inSetup(page), "the radio starts its first-run Setup").toBe(true);
   // nicFW's flash left the SPI chip alone, so the patch stock put there should still be on it; if not, Add SSB.
   await openConsole(page, "firmware");

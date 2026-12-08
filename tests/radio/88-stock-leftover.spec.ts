@@ -59,6 +59,10 @@ test("#446: stock over Ferrite's data; the backup saved, the old data erased onc
   console.log(log.split("\n").filter((l) => /clean start|backup: step:/.test(l)).join("\n"));
   await shot(page, info, "88-installed");
 
+});
+
+// After the install, on a page of its own: the radio set up as new, the SSB patch kept, the run's backup back on.
+test("after the clean install: first-run Setup, SSB kept, restored", async ({ page, oracle }, info) => {
   // First boot formats: Setup, no reboot loop; the SSB patch kept.
   expect(await inSetup(page), "the radio starts its first-run Setup").toBe(true);
   await openConsole(page, "firmware");

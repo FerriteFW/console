@@ -7,10 +7,14 @@ import { connect, disconnect, openConsole, screenId, shot, state } from "../e2e/
 import { everythingFile, expect, type Oracle, restoredMark, startSnapshot, stockMark } from "./radio";
 
 /** Connected afresh: a page still connected from the install (its Done step connects as usual) disconnects first. */
+const t0 = Date.now();
+/** A progress line in the run's output: where a long stage is, when it seems stuck. */
+export const step = (what: string) => console.log(`  ${Math.round((Date.now() - t0) / 1000)} s: ${what}`);
+
 export async function connectFresh(page: Page) {
   const off = page.getByRole("button", { name: "Disconnect" });
   if (await off.isVisible().catch(() => false)) await disconnect(page);
-  await connectFresh(page);
+  await connect(page, 60_000);
 }
 
 /** The open page's Write to radio…: the backup kept, every change written, read back. */
@@ -50,8 +54,10 @@ function backupRegion(): string {
 /** The run's backup (stage 50) written back: settings, then channels; the radio then answers over Bluetooth with the
  *  channels it began with. */
 export async function restoreRun(page: Page, oracle: Oracle, info: TestInfo, tag = "85") {
+  step("restore: Radio Settings, connecting");
   await openConsole(page, "settings");
   await connectFresh(page);
+  step("restore: connected; reading");
   // A fresh Ferrite on stock's data may first ask to finish setting up its storage: that's for Alex, by hand.
   await expect(page.getByRole("alert", { name: "Finish the update" })).toHaveCount(0);
   // Just installed: the radio waits in its first-run Setup, with no region yet (LINK-21.4's case).
@@ -60,6 +66,7 @@ export async function restoreRun(page: Page, oracle: Oracle, info: TestInfo, tag
   await expect(page.getByRole("button", { name: "Read from radio" })).toBeEnabled({ timeout: 120_000 });
   await page.locator('input[type=file][accept^=".json"]').setInputFiles(everythingFile());
   await expect(page.getByText(/^Loaded .*\.ferrite/).first()).toBeVisible();
+  step("restore: writing the settings");
   await writeAll(page, "these settings", inSetup ? "Region" : undefined);
   await shot(page, info, `${tag}-restore-settings`);
 
@@ -71,11 +78,13 @@ export async function restoreRun(page: Page, oracle: Oracle, info: TestInfo, tag
   await expect(toolbar.getByRole("button", { name: "Read from radio" })).toBeEnabled({ timeout: 180_000 });
   await page.locator('input[type=file][accept^=".json"]').setInputFiles(everythingFile());
   await expect(page.locator(".toast", { hasText: "Loaded" })).toBeVisible({ timeout: 30_000 });
+  step("restore: writing the channels");
   await writeAll(page, "the table");
   await shot(page, info, `${tag}-restore-channels`);
   await disconnect(page);
 
   // Bluetooth is back on with the settings: the radio answers for itself.
+  step("restore: asking the radio over Bluetooth");
   oracle.restart();
   expect(await oracle.used("channel")).toEqual(startSnapshot().channels);
   rmSync(stockMark(), { force: true }); // the stock round is over: the next run takes its own start
@@ -87,6 +96,7 @@ export async function restoreRun(page: Page, oracle: Oracle, info: TestInfo, tag
  *  the restore wrote, and OK keeps it. Done with Live View's keys (the radio's own keys, over the link). False when
  *  the radio wasn't in Setup. */
 export async function finishSetup(page: Page, info: TestInfo, tag = "85"): Promise<boolean> {
+  step("finishing Setup");
   const region = backupRegion();
   await openConsole(page, "live");
   await connectFresh(page);
@@ -126,10 +136,14 @@ export async function finishSetup(page: Page, info: TestInfo, tag = "85"): Promi
 
 /** True when the radio is in its first-run Setup (a clean install formatted it). */
 export async function inSetup(page: Page): Promise<boolean> {
+  step("checking for first-run Setup");
   await openConsole(page, "live");
+  step("  Live View open; connecting");
   await connectFresh(page);
+  step("  connected; reading the screen");
   await expect.poll(async () => (await setupNow(page)).id, { timeout: 30_000 }).not.toBeNull();
   const id = (await setupNow(page)).id;
+  step(`  the screen: ${id}`);
   await disconnect(page);
   return id === "Setup";
 }

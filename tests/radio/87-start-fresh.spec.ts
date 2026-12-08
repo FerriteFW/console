@@ -7,7 +7,7 @@ import { backUpAndSave, byHand, debugLog, lockups, openInstall } from "./clean";
 import { everythingFile, expect, runDir, test, stockMark } from "./radio";
 import { join } from "node:path";
 import { existsSync, writeFileSync } from "node:fs";
-import { connectFresh, finishSetup, inSetup, restoreRun } from "./restore";
+import { connectFresh, finishSetup, inSetup, restoreRun, step } from "./restore";
 
 test.skip(!lockups(), "the clean-install stages: FERRITE_RADIO_FLASH=1 FERRITE_RADIO_LOCKUPS=1, someone at the radio");
 test.setTimeout(45 * 60_000);
@@ -45,8 +45,13 @@ test("start fresh: the barrier, the backup, Ferrite's data erased, a radio set u
 
   // The image that went on is the one Install was given (the radio's hello says unofficial for a local build).
   oracle.restart();
+});
+
+// After the install, on a page of its own: the radio set up as new, the SSB patch kept, the run's backup back on.
+test("after the clean install: first-run Setup, SSB kept, restored", async ({ page, oracle }, info) => {
   // Set up as new: its first-run Setup, the SSB patch kept.
   expect(await inSetup(page), "the radio starts its first-run Setup").toBe(true);
+  step("the SSB card");
   await openConsole(page, "firmware");
   await connectFresh(page);
   await expect(page.getByRole("region", { name: "SSB" }).locator('[data-k="ssb-held"]')).toContainText("This radio has SSB", { timeout: 30_000 });
