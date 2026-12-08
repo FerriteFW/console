@@ -27,6 +27,7 @@ export default defineConfig({
     acceptDownloads: true,
     // No click waits forever on a control that never comes (a stage then fails, with its screenshot and trace).
     actionTimeout: 120_000,
+    navigationTimeout: 60_000,
     screenshot: "only-on-failure",
     trace: "retain-on-failure",
     video: "off",

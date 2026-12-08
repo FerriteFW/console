@@ -7,7 +7,7 @@ import { type Locator, type Page, type TestInfo } from "@playwright/test";
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { allowUnsigned, noSaveDialog, shot } from "../e2e/helpers";
+import { allowUnsigned, disconnect, noSaveDialog, shot } from "../e2e/helpers";
 import { expect, ferriteDir, flashing, python, type RadioConf, runDir, updateImage } from "./radio";
 
 /** The clean-install stages run only when asked: they flash, and need someone at the radio. */
@@ -25,6 +25,7 @@ export async function openInstall(page: Page, info: TestInfo, tag: string): Prom
   const image = process.env.FERRITE_RADIO_INSTALL_IMAGE ?? updateImage();
   expect(existsSync(image), `the image to install: ${image}`).toBe(true);
   await noSaveDialog(page);
+  await disconnect(page).catch(() => {}); // as openConsole: never navigate away from a connected page
   await page.goto(`/?bridge=${encodeURIComponent(process.env.FERRITE_E2E_BRIDGE!)}#install`);
   const wizard = page.getByRole("dialog", { name: "Install Ferrite" });
   await expect(wizard.getByRole("heading", { name: "Install Ferrite" })).toBeVisible();
