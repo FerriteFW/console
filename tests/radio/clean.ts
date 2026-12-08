@@ -17,7 +17,7 @@ export const lockups = () => flashing() && process.env.FERRITE_RADIO_LOCKUPS ===
 export function say(msg: string, aloud = false) {
   console.log(`\n>>> ${msg}\n`);
   // A step that can't wait for word through the chat: the Mac says it out loud.
-  if (aloud) spawnSync("say", ["-v", "Samantha", msg.replace(/\(.*?\)/g, "")], { timeout: 15_000 });
+  if (aloud && process.env.FERRITE_RADIO_SPEAK === "1") spawnSync("say", ["-v", "Samantha", msg.replace(/\(.*?\)/g, "")], { timeout: 15_000 });
 }
 
 /** The Install wizard as stage 70 opens it: the image to install and the reader under Advanced, then the cable. */
