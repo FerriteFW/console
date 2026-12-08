@@ -4,6 +4,7 @@
 // the backup first, LINK-21.2, then the diff, then the write on confirm: the records' write session, then a read
 // back), backup files back in. Every value, choice, check and diff is the Rust core's (ferrite's own App and link session);
 // this file moves records and lines.
+import { lengthNote } from "./recordLength";
 import { backupFailed } from "./backupError";
 import {
   extrasFromAcars,
@@ -295,6 +296,12 @@ class RadioSettings {
   get lengthOk() {
     return !this.base || this.base.length === settingsLen();
   }
+
+  /** LINK-21: why Write is off when the lengths differ, and what to do; "" when they match. */
+  get lengthNote() {
+    return this.base ? lengthNote(this.base.length, settingsLen()) : "";
+  }
 }
 
 export const settings = new RadioSettings();
+
