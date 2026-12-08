@@ -6,9 +6,9 @@
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { connect, disconnect, openConsole, shot } from "../e2e/helpers";
-import { backUpAndSave, byHand, debugLog, flashMcuOnly, lockups, openInstall, say } from "./clean";
-import { everythingFile, expect, nicfwBtf, stockBtf, test } from "./radio";
-import { existsSync } from "node:fs";
+import { backUpAndSave, byHand, debugLog, done as handDone, flashMcuOnly, lockups, openInstall, say } from "./clean";
+import { everythingFile, expect, nicfwBtf, stockBtf, test, stockMark } from "./radio";
+import { existsSync, writeFileSync } from "node:fs";
 import { finishSetup, inSetup, restoreRun } from "./restore";
 
 test.skip(!lockups(), "the clean-install stages: FERRITE_RADIO_FLASH=1 FERRITE_RADIO_LOCKUPS=1, someone at the radio");
@@ -16,6 +16,7 @@ test.setTimeout(60 * 60_000);
 
 test("nicFW over Ferrite's data: backed up, erased once ticked, a missed bootloader window survived", async ({ page, oracle, radio }, info) => {
   expect(existsSync(everythingFile()), "stage 50's backup (run the journey first)").toBe(true);
+  writeFileSync(stockMark(), "lockups"); // off Ferrite's data for a while: a rerun keeps the run's start (setup.ts)
   oracle.restart();
   flashMcuOnly(radio, nicfwBtf());
 
@@ -30,7 +31,7 @@ test("nicFW over Ferrite's data: backed up, erased once ticked, a missed bootloa
   // The bootloader window after the erase missed: the radio turned off as it restarts.
   const restarting = w.getByText("Erased and read back. Restarting into the bootloader…");
   await byHand(page, w, restarting, 15 * 60_000);
-  say("Turn black OFF now, and leave it off until asked.");
+  say("Turn black off now. Leave it off.", true);
   const done = page.getByRole("region", { name: "Installed" });
   const missed = w.getByText(/old data is erased, but the radio didn't restart into its bootloader in time/);
   const which = await Promise.race([
@@ -43,8 +44,7 @@ test("nicFW over Ferrite's data: backed up, erased once ticked, a missed bootloa
     say("Too late: Ferrite went on before the radio was off. Turn black on normally if it's off.");
   } else {
     await shot(page, info, "89-window-missed");
-    say("Now start black in update mode: hold the two lower side keys and turn it on.");
-    await page.waitForTimeout(10_000);
+    await handDone(page, "89-boot", "Start black in update mode: hold the two lower side keys and turn it on.");
     const again = w.getByRole("button", { name: /^(Try again|Erase old data and install)$/ }).first();
     await expect(again).toBeEnabled({ timeout: 60_000 });
     await again.click();

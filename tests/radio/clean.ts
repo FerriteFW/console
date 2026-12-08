@@ -14,8 +14,10 @@ import { expect, ferriteDir, flashing, python, type RadioConf, runDir, updateIma
 export const lockups = () => flashing() && process.env.FERRITE_RADIO_LOCKUPS === "1";
 
 /** A line for the person at the radio, loud in the run's output. */
-export function say(msg: string) {
+export function say(msg: string, aloud = false) {
   console.log(`\n>>> ${msg}\n`);
+  // A step that can't wait for word through the chat: the Mac says it out loud.
+  if (aloud) spawnSync("say", ["-v", "Samantha", msg.replace(/\(.*?\)/g, "")], { timeout: 15_000 });
 }
 
 /** The Install wizard as stage 70 opens it: the image to install and the reader under Advanced, then the cable. */
@@ -48,11 +50,11 @@ export async function byHand(page: Page, wizard: Locator, done: Locator, ms: num
   for (let tries = 0, end = Date.now() + ms; Date.now() < end; ) {
     if (await done.isVisible()) return;
     const waiting = await wizard.getByText("Waiting for the bootloader").isVisible().catch(() => false);
-    if (waiting && !told) say(BOOT);
+    if (waiting && !told) say(BOOT, true);
     told = waiting;
     if (await again.isVisible().catch(() => false)) {
       expect(++tries, "the bootloader answered within five tries").toBeLessThanOrEqual(5);
-      say(`${BOOT} (try ${tries + 1}: Console probes for a minute from now)`);
+      say(`${BOOT} (try ${tries + 1}: Console probes for a minute from now)`, true);
       await again.click();
       told = true;
     }
@@ -87,4 +89,18 @@ export function flashMcuOnly(radio: RadioConf, btf: string) {
   const out = `${r.stdout}${r.stderr}`;
   console.log(out.trim().split("\n").slice(-3).join("\n"));
   expect(r.status, out).toBe(0);
+}
+
+/** A step done by hand at the radio: the run waits until `test-results/radio-run/<name>` exists (made when the person
+ *  at the radio says it's done: `touch` it), then removes it. */
+export async function done(page: Page, name: string, ask: string, ms = 20 * 60_000) {
+  const { existsSync: has, rmSync } = await import("node:fs");
+  const flag = join(runDir, name);
+  rmSync(flag, { force: true });
+  say(`${ask} [then: touch test-results/radio-run/${name}]`);
+  for (const end = Date.now() + ms; !has(flag); ) {
+    if (Date.now() > end) throw new Error(`no word that "${ask}" was done within ${ms / 60_000} minutes`);
+    await page.waitForTimeout(1000);
+  }
+  rmSync(flag, { force: true });
 }

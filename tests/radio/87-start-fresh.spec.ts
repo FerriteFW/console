@@ -4,8 +4,8 @@
 // starts its first-run Setup, empty; the run's backup goes back on and Setup is finished, as an owner does.
 import { connect, disconnect, openConsole, shot } from "../e2e/helpers";
 import { backUpAndSave, byHand, debugLog, lockups, openInstall } from "./clean";
-import { everythingFile, expect, test } from "./radio";
-import { existsSync } from "node:fs";
+import { everythingFile, expect, test, stockMark } from "./radio";
+import { existsSync, writeFileSync } from "node:fs";
 import { finishSetup, inSetup, restoreRun } from "./restore";
 
 test.skip(!lockups(), "the clean-install stages: FERRITE_RADIO_FLASH=1 FERRITE_RADIO_LOCKUPS=1, someone at the radio");
@@ -13,6 +13,7 @@ test.setTimeout(45 * 60_000);
 
 test("start fresh: the barrier, the backup, Ferrite's data erased, a radio set up as new; then restored", async ({ page, oracle }, info) => {
   expect(existsSync(everythingFile()), "stage 50's backup (run the journey first)").toBe(true);
+  writeFileSync(stockMark(), "lockups"); // off Ferrite's data for a while: a rerun keeps the run's start (setup.ts)
   const w = await openInstall(page, info, "87");
   await expect(w.locator('[data-k="ferrite-answered"]')).toContainText("This radio runs Ferrite", { timeout: 30_000 });
   const fresh = w.locator('[data-k="start-fresh"]');

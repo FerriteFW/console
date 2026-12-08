@@ -5,9 +5,9 @@
 // data and installs. The cable is pulled during the erase (the person at the radio does it when asked): Install
 // again finds the restorer still running and goes on. Then the run's backup goes back on.
 import { connect, disconnect, openConsole, shot } from "../e2e/helpers";
-import { backUpAndSave, byHand, debugLog, flashMcuOnly, lockups, openInstall, say } from "./clean";
-import { everythingFile, expect, stockBtf, test } from "./radio";
-import { existsSync } from "node:fs";
+import { backUpAndSave, byHand, debugLog, done as handDone, flashMcuOnly, lockups, openInstall, say } from "./clean";
+import { everythingFile, expect, stockBtf, test, stockMark } from "./radio";
+import { existsSync, writeFileSync } from "node:fs";
 import { finishSetup, inSetup, restoreRun } from "./restore";
 
 test.skip(!lockups(), "the clean-install stages: FERRITE_RADIO_FLASH=1 FERRITE_RADIO_LOCKUPS=1, someone at the radio");
@@ -15,6 +15,7 @@ test.setTimeout(60 * 60_000);
 
 test("#446: stock over Ferrite's data; the backup saved, the old data erased once ticked, a pulled cable survived", async ({ page, oracle, radio }, info) => {
   expect(existsSync(everythingFile()), "stage 50's backup (run the journey first)").toBe(true);
+  writeFileSync(stockMark(), "lockups"); // off Ferrite's data for a while: a rerun keeps the run's start (setup.ts)
   oracle.restart(); // the radio leaves Ferrite
   flashMcuOnly(radio, stockBtf());
 
@@ -34,12 +35,11 @@ test("#446: stock over Ferrite's data; the backup saved, the old data erased onc
 
   // The cable pulled during the erase.
   await expect(w.getByText(/Erasing Ferrite's old data/)).toBeVisible({ timeout: 10 * 60_000 });
-  say("PULL black's cable now (leave the radio on). Plug it back in when asked.");
+  say("Pull black's cable now. Leave the radio on.", true);
   const gone = w.getByText(/The cable went away|didn't answer|Start Install again/).first();
   await expect(gone).toBeVisible({ timeout: 120_000 });
   await shot(page, info, "88-cable-pulled");
-  say("Plug black's cable back in now (the same USB socket).");
-  await page.waitForTimeout(15_000);
+  await handDone(page, "88-plugged", "Plug black's cable back in (the same USB socket).");
   const port = page.locator('[data-k="port"]');
   if (!(await port.textContent())?.includes("Bridge")) await w.getByRole("button", { name: "Bridge" }).click();
   const again = w.getByRole("button", { name: /^(Try again|Erase old data and install)$/ }).first();
