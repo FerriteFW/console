@@ -1,0 +1,68 @@
+// Stage 88 (FERRITE_RADIO_LOCKUPS=1): ferrite#446, the radio that went from Ferrite to stock with Radtel's updater.
+// Stock goes on over the MCU only (flash.py, as the updater does), so Ferrite's data stays on the SPI chip. Console
+// 0.9.10 refused every backup of that radio as "a radio running Ferrite". Now (BACKUP-1.6, BACKUP-2.2, decision 546)
+// the backup completes and is saved, the old data is named, and Install waits for its tick, then erases Ferrite's
+// data and installs. The cable is pulled during the erase (the person at the radio does it when asked): Install
+// again finds the restorer still running and goes on. Then the run's backup goes back on.
+import { connect, disconnect, openConsole, shot } from "../e2e/helpers";
+import { backUpAndSave, byHand, debugLog, flashMcuOnly, lockups, openInstall, say } from "./clean";
+import { everythingFile, expect, stockBtf, test } from "./radio";
+import { existsSync } from "node:fs";
+import { finishSetup, inSetup, restoreRun } from "./restore";
+
+test.skip(!lockups(), "the clean-install stages: FERRITE_RADIO_FLASH=1 FERRITE_RADIO_LOCKUPS=1, someone at the radio");
+test.setTimeout(60 * 60_000);
+
+test("#446: stock over Ferrite's data; the backup saved, the old data erased once ticked, a pulled cable survived", async ({ page, oracle, radio }, info) => {
+  expect(existsSync(everythingFile()), "stage 50's backup (run the journey first)").toBe(true);
+  oracle.restart(); // the radio leaves Ferrite
+  flashMcuOnly(radio, stockBtf());
+
+  const w = await openInstall(page, info, "88");
+  await expect(w.locator('[data-k="ferrite-answered"]')).toHaveCount(0);
+  await backUpAndSave(page, w, info, "88");
+  await expect(w.locator('[data-k="ssb"]')).toContainText("Found the SSB patch on the radio");
+  const left = w.locator('[data-k="leftover"]');
+  await expect(left).toContainText("Old Ferrite data is on this radio's chip and will be erased");
+  await expect(left).toContainText("If this radio runs Ferrite and works, stop here");
+  const go = w.getByRole("button", { name: "Erase old data and install" });
+  await expect(go).toBeDisabled(); // never the default
+  await expect(w.locator('[data-k="install-block"]')).toContainText("Tick the box");
+  await shot(page, info, "88-leftover");
+  await w.locator('[data-k="erase-ok"]').check();
+  await go.click();
+
+  // The cable pulled during the erase.
+  await expect(w.getByText(/Erasing Ferrite's old data/)).toBeVisible({ timeout: 10 * 60_000 });
+  say("PULL black's cable now (leave the radio on). Plug it back in when asked.");
+  const gone = w.getByText(/The cable went away|didn't answer|Start Install again/).first();
+  await expect(gone).toBeVisible({ timeout: 120_000 });
+  await shot(page, info, "88-cable-pulled");
+  say("Plug black's cable back in now (the same USB socket).");
+  await page.waitForTimeout(15_000);
+  const port = page.locator('[data-k="port"]');
+  if (!(await port.textContent())?.includes("Bridge")) await w.getByRole("button", { name: "Bridge" }).click();
+  const again = w.getByRole("button", { name: /^(Try again|Erase old data and install)$/ }).first();
+  await expect(again).toBeEnabled({ timeout: 60_000 });
+  await again.click();
+
+  const done = page.getByRole("region", { name: "Installed" });
+  await byHand(page, w, done, 20 * 60_000);
+  await expect(done).toContainText("The radio runs Ferrite v", { timeout: 15 * 60_000 });
+  const log = await debugLog(page);
+  expect(log.match(/install: clean start: the restorer/g)?.length ?? 0, "Install ran twice").toBeGreaterThanOrEqual(2);
+  expect(log).toContain("install: clean start: Ferrite sent");
+  expect(log).toMatch(/backup: step:/);
+  console.log(log.split("\n").filter((l) => /clean start|backup: step:/.test(l)).join("\n"));
+  await shot(page, info, "88-installed");
+
+  // First boot formats: Setup, no reboot loop; the SSB patch kept.
+  expect(await inSetup(page), "the radio starts its first-run Setup").toBe(true);
+  await openConsole(page, "firmware");
+  await connect(page, 60_000);
+  await expect(page.getByRole("region", { name: "SSB" }).locator('[data-k="ssb-held"]')).toContainText("This radio has SSB", { timeout: 30_000 });
+  await disconnect(page);
+
+  await restoreRun(page, oracle, info, "88");
+  await finishSetup(page, info, "88");
+});
