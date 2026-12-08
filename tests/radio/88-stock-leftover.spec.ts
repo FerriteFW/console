@@ -43,8 +43,9 @@ test("#446: stock over Ferrite's data; the backup saved, the old data erased onc
   await expect(gone).toBeVisible({ timeout: 120_000 });
   await shot(page, info, "88-cable-pulled");
   await handDone(page, "88-plugged", "Plug black's cable back in (the same USB socket).");
-  const port = page.locator('[data-k="port"]');
-  if (!(await port.textContent())?.includes("Bridge")) await w.getByRole("button", { name: "Bridge" }).click();
+  // Connected again if Console asks for it; then Try again, as the stop note says.
+  const bridge = w.getByRole("button", { name: "Bridge", exact: true });
+  if (await bridge.isVisible().catch(() => false)) await bridge.click();
   const again = w.getByRole("button", { name: /^(Try again|Erase old data and install)$/ }).first();
   await expect(again).toBeEnabled({ timeout: 60_000 });
   await again.click();
