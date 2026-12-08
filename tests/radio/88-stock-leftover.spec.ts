@@ -39,7 +39,7 @@ test("#446: stock over Ferrite's data; the backup saved, the old data erased onc
   // The cable pulled during the erase.
   await expect(w.getByText(/Erasing Ferrite's old data/)).toBeVisible({ timeout: 10 * 60_000 });
   say("Pull black's cable now. Leave the radio on.", true);
-  const gone = w.getByText(/The cable went away|didn't answer|Start Install again/).first();
+  const gone = w.getByText(/The install stopped|The cable went away|didn't answer|Start Install again/).first();
   await expect(gone).toBeVisible({ timeout: 120_000 });
   await shot(page, info, "88-cable-pulled");
   await handDone(page, "88-plugged", "Plug black's cable back in (the same USB socket).");
