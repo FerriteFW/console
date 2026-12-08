@@ -63,6 +63,9 @@ export async function openConsole(page: Page, section = "live", bridge?: string)
   const url = bridge ?? process.env.FERRITE_E2E_BRIDGE;
   if (!url) throw new Error("FERRITE_E2E_BRIDGE is not set (the bridge fixture starts the bridge)");
   await noSaveDialog(page);
+  // Leaving a page that is still connected waits on its unload without end (the radio journey after Install's Done
+  // step, Dec 7, 2026): disconnected first, as a visitor would.
+  await disconnect(page).catch(() => {});
   await page.goto(`/?bridge=${encodeURIComponent(url)}#/${section}`);
   await closeWelcome(page);
 }

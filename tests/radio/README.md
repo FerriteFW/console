@@ -39,12 +39,17 @@ Console driven as a user drives it, against a real radio. A second program check
 | 75 ssb * | Firmware page's SSB card; from nicFW, Add SSB… with stock's `.BTF` | "This radio has SSB" (after "SSB added and checked") |
 | 80 update ** | Firmware Update with a local image | The radio answers with that build; it lost nothing |
 | 85 restore * | The stage-50 backup opened and written while the radio is still in its first-run Setup (the region left to the radio, LINK-21.4), then channels; then Setup finished in Live View with the backup's region | The radio answers over Bluetooth again; its channels are back |
+| 86 update mode **** | Install on a Ferrite radio started in update mode (asked for), then started normally | The update-mode note, nothing to back up; then "This radio runs Ferrite"; channels as they were |
+| 87 start fresh **** | Start fresh: the barrier, the tick, backup, erase, install; then stage 85's restore | First-run Setup after; SSB kept; channels back |
+| 88 stock leftover **** | ferrite#446: stock over the MCU only (flash.py), Ferrite's data left on the chip; Install with the cable pulled during the erase (asked for) | The backup saved, the old data named, the erase waits for its tick; Install again goes on; Setup, SSB kept; restored |
+| 89 nicFW leftover **** | The same from nicFW; the radio turned off as it restarts after the erase (asked for) | "already erased"; Install again goes on; Setup, SSB; restored |
 | 90 end | | Firmware, channel, zone and preset numbers, and settings as at the start (after a stock round, the PIN's bytes are the radio's own: LINK-26) |
 
 - Each stage that changes the radio puts it back, even when it fails. A failure stops the run.
 - `*`: `FERRITE_RADIO_FLASH=1 FERRITE_RADIO_STOCK=1` only.
 - `**`: `FERRITE_RADIO_FLASH=1` only.
 - `***`: also `FERRITE_RADIO_NICFW=1` (image: `FERRITE_RADIO_NICFW_BTF`, else `firmware/nicfw950_v6.00.15x.btf`). The backup in radios.toml must be a `.fbin`.
+- `****`: `FERRITE_RADIO_FLASH=1 FERRITE_RADIO_LOCKUPS=1`, with someone at the radio for the power key and the cable (the run prints `>>>` lines). They need a restorer bundled (`node scripts/bundle-firmware.mjs IMAGE.ffw READER.btf RESTORER.btf`, then `npm run build:dev`) and the journey's stage-50 backup in `test-results/radio-run/`. Alone: `FERRITE_RADIO_FLASH=1 FERRITE_RADIO_LOCKUPS=1 npm run radio -- tests/radio/8[6-9]-* tests/radio/90-end.spec.ts`.
 - The flashing stages never run on the simulator.
 
 ## Without a radio
