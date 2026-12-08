@@ -76,7 +76,7 @@ test("read: the record as the radio's menu shows it", async ({}, info) => {
   await expect(page.getByRole("region", { name: "Display, sound, power" })).toBeVisible();
   await expect(page.getByRole("region", { name: "Transmit" })).toBeVisible();
   // The radio's own option names; LINK-5's settings read only.
-  await expect(page.getByLabel("0 7 1 Theme", { exact: true }).locator("option")).toHaveText(["Dark", "Daylight", "Night red", "Cyberpunk"]);
+  await expect(page.getByLabel("0 7 1 1 Theme", { exact: true }).locator("option")).toHaveText(["Dark", "Daylight", "Night red", "Cyberpunk", "Colour"]);
   await expect(beep().locator("option")).toHaveText(["Off", "On"]);
   const region = page.locator('[data-id="0 9 4"]');
   await expect(region).toContainText("Set on the radio, for safety");

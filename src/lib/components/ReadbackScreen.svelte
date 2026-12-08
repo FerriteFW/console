@@ -257,7 +257,7 @@
                 {:else}
                   <div class="freq" class:withname={!!s(c.name)}>{big}<small>{small}</small></div>
                   <div class="chips">
-                    {#each s(c.lasthit) ? [c.mode, "last " + s(c.lasthit), c.power] : [c.mode, c.tone, c.shift, c.power] as chip, i (i)}
+                    {#each s(c.lasthit) ? [c.mode, "last " + s(c.lasthit), c.power] : [c.mode, c.tone, c.shift, c.place, c.power] as chip, i (i)}
                       {#if s(chip)}<span class="chip">{s(chip)}</span>{/if}
                     {/each}
                   </div>
@@ -279,7 +279,7 @@
               </div>
               <div class="line2">
                 {#if s(c.name)}
-                  <span class="cname2">{s(c.name)}</span><span class="f2">{s(c.freq).replace(/0+$/, "").replace(/\.$/, ".0")}</span>
+                  <span class="cname2">{s(c.name)}</span><span class="f2">{s(c.freq).replace(/0+$/, "").replace(/\.$/, ".0")}</span>{#if s(c.place)}<span class="f2">{s(c.place)}</span>{/if}
                 {:else if c.kind === "aprs"}
                   <span class="freq2">{big}<small>{small}</small></span><span class="f2 b">{aprsRight(c, false)}</span>
                 {:else}
