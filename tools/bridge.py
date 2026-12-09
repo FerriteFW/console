@@ -26,6 +26,8 @@ hear); {"drop_ui": N} drops the next N Live View events from the simulator (a lo
 With `--fakeboot MODE.json` (the simulator only): once the simulator accepts a link REBOOT (LINK-24), the bytes go
 to a fake stock bootloader (tools/fakeboot.py) instead, until its END; then back to the simulator, which restarted
 meanwhile. The e2e tests run Firmware Update that way. MODE.json says how it behaves (see fakeboot.py).
+MODE.json's "stock_ack" stands in for a radio whose own firmware ACKs the programming hello and ignores UPDATE (a
+Radioddity Trivox, console#158): nothing reaches the simulator; what came is counted in MODE.stock.json.
 
 Python 3 standard library only, plus pyserial for --serial.
 """
@@ -479,6 +481,20 @@ class Bridge:
                         log(f"-> {data.hex(' ')}")
                     if self.boot is not None:
                         await to_boot(data)
+                        continue
+                    if self.fakeboot_mode and fakeboot.read_mode(self.fakeboot_mode).get("stock_ack"):
+                        # MODE.json's "stock_ack" (console#158, a Radioddity Trivox on its own V1.00): no Ferrite link
+                        # (HELLO and REBOOT go unanswered), the programming hello ACKed, UPDATE ignored: the radio sits
+                        # on "Program..." and never reaches its bootloader. What it got goes to MODE.stock.json.
+                        seen = fakeboot.read_mode(os.path.splitext(self.fakeboot_mode)[0] + ".stock.json")
+                        for word in (b"PROGRAMBT9000U", b"UPDATE"):
+                            if word in data:
+                                seen[word.decode()] = seen.get(word.decode(), 0) + 1
+                        with open(os.path.splitext(self.fakeboot_mode)[0] + ".stock.json", "w") as f:
+                            json.dump(seen, f)
+                        if b"PROGRAMBT9000U" in data:
+                            log("fakeboot: stock_ack: the programming hello ACKed")
+                            await ws.send(2, b"\x06")
                         continue
                     if hook["hello"] is not None and any(ty == REBOOT for ty, _, _ in asked.feed(data)):
                         hook["hello"] = None  # the radio restarts into its "new firmware"

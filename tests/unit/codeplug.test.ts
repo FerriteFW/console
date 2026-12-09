@@ -135,6 +135,21 @@ test("no PIN in a saved codeplug", { skip: !existsSync(wasmJs) && "no core-wasm 
   assert.ok(!keys.some((k) => k.startsWith("0 9 3 ")), "the PIN lock's menu entries left out");
 });
 
+// The fixture drift of Dec 8-9, 2026 (console PRs #193, #198, #199): ferrite's settings record grew three times in a
+// night and main went red each time. The fixture's record against this Console's core, with what to run.
+test("settings-with-pin.hex is as long as the core's settings record", { skip: !existsSync(wasmJs) && "no core-wasm build (npm run wasm)" }, async () => {
+  const core = await import(wasmJs.href);
+  await core.default({ module_or_path: readFileSync(new URL("../../src/core-wasm/core_bg.wasm", import.meta.url)) });
+  const got = fx("settings-with-pin.hex").trim().length / 2;
+  const want = core.settings_len();
+  assert.equal(
+    got,
+    want,
+    `settings-with-pin.hex holds a ${got}-byte settings record, the core's is ${want} bytes: ferrite's record length changed: ` +
+      "write the fixtures again with `FERRITE_WRITE_CODEPLUG_EXAMPLE=1 FERRITE_WRITE_MIGRATE_FIXTURE=1 cargo test -p ferrite-console-core`, then `npm run wasm`",
+  );
+});
+
 test("contacts: written and read back", () => {
   const t = contactsJson([{ call: "VE7ABC", name: "Club" }], "2026-10-30T00:00:00.000Z", { callsign: "VA7IF" });
   const f = readContacts(t);

@@ -167,6 +167,14 @@ test("messages: opening a conversation reads its messages to you, on the radio t
   await expect(thread.locator(".tag")).toHaveCount(0);
   const conv = page.getByRole("region", { name: "Conversation with VE3KPW-9" });
   await expect(conv.locator('li[data-state="unread"]')).toHaveCount(0);
+  // console#137: read on the radio itself, not only in Console's own list (which keeps a message read here as read):
+  // the radio's MSGS, asked directly, has none of them unread.
+  const onTheRadio = () =>
+    page.evaluate(async () => {
+      const { messages } = await (window as any).ferrite.radio.connectedLink.msgs();
+      return messages.filter((m: any) => m.inbound && m.state === "unread" && m.peer === "VE3KPW-9").length as number;
+    });
+  await expect.poll(onTheRadio, { timeout: 15_000 }).toBe(0);
   // No error either way: firmware from before LINK-52.1 answers `unknown type` and it stays read here only.
   await expect(page.locator(".pg-banner")).toHaveCount(0);
   // Read again from the radio, it stays read (the radio's own state, or Console's on older firmware).

@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { SiteData, type Store } from "../../src/lib/sitedata.ts";
-import { airbandSet, combine, correctionUrl, localeRegion, parseRegion, radioRegion, setKey } from "../../src/lib/fixedsets.ts";
+import { REGION_NAMES, REGION_ORDER, REGIONS, airbandSet, combine, correctionUrl, localeRegion, parseRegion, radioRegion, setKey } from "../../src/lib/fixedsets.ts";
 
 const BASE = "https://data.test";
 const fixture = (r: string) => readFileSync(new URL(`../e2e/fixtures/sitedata/fixed/${r}.json`, import.meta.url), "utf8");
@@ -49,6 +49,19 @@ test("a first guess from the browser's language", () => {
   assert.equal(localeRegion("en-IN"), "OTHER");
   assert.equal(localeRegion("en"), "US");
   assert.equal(localeRegion(undefined), "US");
+});
+
+// PR #193 (ferrite's China, Latin America and Philippines regions): a bare language tag guesses them too, and the
+// radio's list order puts them by name between Canada and Other.
+test("the new regions: a language alone, and the radio's order", () => {
+  assert.equal(localeRegion("zh"), "CN");
+  assert.equal(localeRegion("zh-Hans"), "CN");
+  assert.equal(localeRegion("fil"), "PH");
+  assert.equal(localeRegion("tl"), "PH");
+  assert.equal(localeRegion("es"), "EU");
+  assert.deepEqual(REGION_ORDER, ["CA", "AU", "CN", "EU", "JP", "LA", "NZ", "PH", "UK", "US", "OTHER"]);
+  assert.equal(REGION_ORDER.length, REGIONS.length);
+  for (const r of REGIONS) assert.ok(REGION_NAMES[r], r);
 });
 
 test("a region file: checked, then the region's sets before OTHER's", () => {
