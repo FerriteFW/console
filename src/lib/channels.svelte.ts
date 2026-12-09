@@ -52,6 +52,7 @@ import {
 } from "./core";
 import { intoChirpZone } from "./chirpzone";
 import { moveMap, orderMap, zoneMap } from "./reorder";
+import { dropZone } from "./zonedrop";
 import { WriteError } from "./link";
 import { prewrite, type Kept as Backup } from "./prewrite";
 import { partRadio, radio } from "./radio.svelte";
@@ -974,15 +975,16 @@ class Channels {
     this.table.zones[number - 1] = z;
   }
 
-  /** CHAN-12: a zone goes, its channels to no zone; the zones after it move up one (and their channels with them). */
-  deleteZone(number: number) {
-    const idx = number - 1;
+  /** CHAN-12: a zone goes, its channels to no zone, or with `withChannels` deleted with it (console#46; the home
+   *  channel and priority channels that named one cleared); the zones after it move up one (and their channels with
+   *  them). One undo either way; how many channels were deleted. */
+  deleteZone(number: number, withChannels = false): number {
     this.remember();
-    this.table.zones = this.table.zones.filter((_, i) => i !== idx).map((z, i) => ({ ...z, number: i + 1 }));
-    for (const c of this.table.channels) {
-      if (c.zone === idx) c.zone = null;
-      else if (c.zone !== null && c.zone > idx) c.zone -= 1;
-    }
+    const d = dropZone($state.snapshot(this.table.zones) as Zone[], $state.snapshot(this.table.channels) as Channel[], this.home, number, withChannels);
+    this.table.zones = d.zones;
+    this.table.channels = d.channels;
+    this.home = d.home;
+    return d.gone;
   }
 
   /** Every unwritten change dropped: back to what was read (an empty table when nothing was). Undoable. */

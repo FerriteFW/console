@@ -170,10 +170,38 @@ test.describe.serial("zones", () => {
     expect(await state(page, (f) => f.channels.pending)).toBe(0);
   });
 
-  test("delete a zone the test made, as before", async () => {
+  test("delete a zone the test made: with its channels (asked first, one undo), or keeping them", async () => {
     test.skip(made < 0, "the radio had zones");
     await pickZone(made);
-    await page.getByRole("button", { name: `Delete zone ${made + 1}`, exact: true }).click();
-    await expect(page.getByText(/^Deleted zone 1 "E2E zone"/)).toBeVisible();
+    const before = await table();
+    const mine = before.channels.filter((c: any) => c.zone === made).map((c: any) => c.number as number);
+    const del = page.getByRole("button", { name: `Delete zone ${made + 1}`, exact: true });
+    await del.click();
+    if (mine.length) {
+      // console#46: a zone with channels asks first, with the count; Cancel leaves it be.
+      const ask = page.getByRole("group", { name: `Delete zone ${made + 1}?` });
+      const n = `${mine.length} channel${mine.length === 1 ? "" : "s"}`;
+      await expect(ask).toContainText(`holds ${n}`);
+      await ask.getByRole("button", { name: "Cancel" }).click();
+      await expect(ask).toHaveCount(0);
+      expect((await table()).zones.length).toBe(before.zones.length);
+      // The zone and its channels go, then one Undo puts both back.
+      await del.click();
+      await ask.getByRole("button", { name: `Delete the zone and its ${n}` }).click();
+      await expect(page.getByText(`Deleted zone ${made + 1} "E2E zone" and its ${n}.`)).toBeVisible();
+      let t = await table();
+      expect(t.zones.length).toBe(before.zones.length - 1);
+      expect(t.channels.filter((c: any) => mine.includes(c.number))).toHaveLength(0);
+      await toolbar().getByRole("button", { name: /Undo/ }).click();
+      t = await table();
+      expect(JSON.stringify(t)).toBe(JSON.stringify(before));
+      // The other choice, as before: the zone goes, its channels stay in no zone.
+      await pickZone(made);
+      await del.click();
+      await ask.getByRole("button", { name: "Delete the zone, keep its channels" }).click();
+      t = await table();
+      expect(t.channels.filter((c: any) => mine.includes(c.number) && c.zone === null)).toHaveLength(mine.length);
+    }
+    await expect(page.getByText(/^Deleted zone \d+ "E2E zone"/)).toBeVisible();
   });
 });
