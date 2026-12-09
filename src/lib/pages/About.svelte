@@ -40,6 +40,14 @@
     How to use the radio: the <a href="https://manual.ferritefw.dev" target="_blank" rel="noopener">user guide</a>.
     Get the radio: <a href="https://www.radtels.com/products/radtel-rt-950-pro-27mhz-tx-rx-10w-walkie-talkie-am-fm-usb-lsb-cw-receive-gps-aprs-wireless-bluetooth-phone-programming-noaa-two-way-radio?ref=FERRITEFW&variant=44669996794064" target="_blank" rel="noopener sponsored">Radtel RT-950 Pro</a>.
   </p>
+  <div class="support">
+    <a href="https://buymeacoffee.com/infamy" target="_blank" rel="noopener"
+      ><img src="bmc-button.png" width="160" height="45" alt="Buy me a coffee" /></a>
+    <span class="sub">
+      Donations aren't expected: Console and Ferrite stay free either way. Help and questions: the
+      <a href="https://discord.gg/fYygBVD2Kx" target="_blank" rel="noopener">Ferrite Discord</a>.
+    </span>
+  </div>
   <dl>
     <dt>Version</dt>
     <dd>{version} ({shell})</dd>
@@ -97,6 +105,15 @@
   }
   dd {
     margin: 0;
+  }
+  .support {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 14px;
+  }
+  .support img {
+    display: block;
   }
   .debug {
     display: flex;
