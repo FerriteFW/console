@@ -76,7 +76,7 @@ test("read: the record as the radio's menu shows it", async ({}, info) => {
   await expect(page.getByRole("region", { name: "Display, sound, power" })).toBeVisible();
   await expect(page.getByRole("region", { name: "Transmit" })).toBeVisible();
   // The radio's own option names; LINK-5's settings read only.
-  await expect(page.getByLabel("0 7 1 Theme", { exact: true }).locator("option")).toHaveText(["Dark", "Daylight", "Night red", "Cyberpunk"]);
+  await expect(page.getByLabel("0 7 1 1 Theme", { exact: true }).locator("option")).toHaveText(["Dark", "Daylight", "Night red", "Cyberpunk", "Colour"]);
   await expect(beep().locator("option")).toHaveText(["Off", "On"]);
   const region = page.locator('[data-id="0 9 4"]');
   await expect(region).toContainText("Set on the radio, for safety");
@@ -200,7 +200,7 @@ test("LINK-21.4: a file whose region isn't the radio's: the rest is written, the
   // The settings record's region byte (ferrite-app persist.rs's order: 0 not chosen, else 1 + REGION_LIST's index).
   const REGION_AT = 71;
   const rec: string = file.record;
-  const codes = ["Not set", "United States", "Canada", "United Kingdom", "Europe", "Australia", "New Zealand", "Japan", "Other"];
+  const codes = ["Not set", "United States", "Canada", "United Kingdom", "Europe", "Australia", "New Zealand", "Japan", "Other", "China", "Latin America", "Philippines"];
   expect(codes[parseInt(rec.slice(REGION_AT * 2, REGION_AT * 2 + 2), 16)], "the record's region byte is where this test looks").toBe(region);
   const other = region === "United States" ? 2 : 1;
   file.record = rec.slice(0, REGION_AT * 2) + other.toString(16).padStart(2, "0") + rec.slice(REGION_AT * 2 + 2);

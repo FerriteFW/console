@@ -25,6 +25,9 @@ export default defineConfig({
     browserName: "chromium",
     viewport: { width: 1440, height: 960 },
     acceptDownloads: true,
+    // No click waits forever on a control that never comes (a stage then fails, with its screenshot and trace).
+    actionTimeout: 120_000,
+    navigationTimeout: 60_000,
     screenshot: "only-on-failure",
     trace: "retain-on-failure",
     video: "off",

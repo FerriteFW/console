@@ -76,7 +76,8 @@ class Library {
 
   /**
    * The fixed sets for `region` (default: the connected radio's, else the one shown last): its file and OTHER's from
-   * data.ferritefw.dev (or the copies kept from the last fetch), else the bundled US and Canada list.
+   * data.ferritefw.dev (or the copies kept from the last fetch), OTHER's alone when the region has no file, else the
+   * bundled US and Canada list.
    */
   async loadFixed(region?: Region) {
     const r = region ?? radioRegion(radio.info?.region) ?? this.fixedRegion;
@@ -95,7 +96,10 @@ class Library {
           const { text, kept } = await sites.client.fixed(x);
           return { file: parseRegion(text, x), kept };
         };
-        const [mine, other] = await Promise.all([one(r), r === "OTHER" ? null : one("OTHER")]);
+        // A region with no file of its own yet (China, Latin America and the Philippines, added on the radio before
+        // data.ferritefw.dev has their sets): OTHER's alone, not the bundled US and Canada list.
+        const [mine, other] = await Promise.all([r === "OTHER" ? one(r) : one(r).catch(() => null), r === "OTHER" ? null : one("OTHER")]);
+        if (!mine) return { sets: [...other!.file.sets], splits: [], kept: other!.kept };
         return { sets: combine(mine.file, other?.file ?? null), splits: mine.file.splits ?? [], kept: mine.kept || !!other?.kept };
       });
       if (this.fixedRegion !== r) return;

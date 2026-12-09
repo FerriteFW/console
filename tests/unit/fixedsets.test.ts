@@ -19,12 +19,15 @@ function memStore(): Store {
   };
 }
 
-test("the radio's stored region: 1-8 in the radio's order, 0 not set", () => {
+test("the radio's stored region: 1-11 in the radio's order, 0 not set", () => {
   assert.equal(radioRegion(1), "US");
   assert.equal(radioRegion(2), "CA");
   assert.equal(radioRegion(8), "OTHER");
+  assert.equal(radioRegion(9), "CN");
+  assert.equal(radioRegion(10), "LA");
+  assert.equal(radioRegion(11), "PH");
   assert.equal(radioRegion(0), null);
-  assert.equal(radioRegion(9), null);
+  assert.equal(radioRegion(12), null);
   assert.equal(radioRegion(undefined), null);
 });
 
@@ -36,7 +39,14 @@ test("a first guess from the browser's language", () => {
   assert.equal(localeRegion("de"), "EU");
   assert.equal(localeRegion("ja"), "JP");
   assert.equal(localeRegion("en-AU"), "AU");
-  assert.equal(localeRegion("pt-BR"), "OTHER");
+  assert.equal(localeRegion("pt-BR"), "LA");
+  assert.equal(localeRegion("es-MX"), "LA");
+  assert.equal(localeRegion("es-419"), "LA");
+  assert.equal(localeRegion("es-ES"), "EU");
+  assert.equal(localeRegion("zh-CN"), "CN");
+  assert.equal(localeRegion("zh-TW"), "OTHER");
+  assert.equal(localeRegion("en-PH"), "PH");
+  assert.equal(localeRegion("en-IN"), "OTHER");
   assert.equal(localeRegion("en"), "US");
   assert.equal(localeRegion(undefined), "US");
 });

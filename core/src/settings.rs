@@ -23,7 +23,7 @@ use crate::records::{begin_payload, write_payloads, Reader};
 use ferrite_app::persist::{Persist, Sink, Source};
 use ferrite_app::screens::groups::Group;
 use ferrite_app::screens::nav::Dest;
-use ferrite_app::settings::Settings;
+use ferrite_app::settings::{Settings, OWNER_MAX};
 use ferrite_app::term::cmd::{self, Done};
 use ferrite_app::Screen;
 use ferrite_core::keys::Key;
@@ -165,7 +165,7 @@ struct TextField {
     id: &'static str,
     name: &'static str,
     help: &'static str,
-    get: fn(&Settings) -> &[u8],
+    get: fn(&Settings) -> Vec<u8>,
     set: fn(&mut Settings, &[u8]),
     max: usize,
     /// Callsign rules (SETUP-12: capitals, digits and /) instead of printable ASCII.
@@ -176,7 +176,7 @@ const CALLSIGN: TextField = TextField {
     id: "0 8 6 1",
     name: "Callsign",
     help: "",
-    get: |s| s.callsign.as_bytes(),
+    get: |s| s.callsign.as_bytes().to_vec(),
     set: |s, v| s.set_callsign(v),
     max: 10,
     call: true,
@@ -185,7 +185,7 @@ const PON_TEXT: TextField = TextField {
     id: "pon_text",
     name: "Power-on text",
     help: "Shown at power on when the message is Text.",
-    get: |s| s.pon_text.as_bytes(),
+    get: |s| s.pon_text.as_bytes().to_vec(),
     set: |s, v| s.pon_text.set(v),
     max: 16,
     call: false,
@@ -196,27 +196,27 @@ const OWNER: [TextField; 3] = [
         id: "owner.name",
         name: "Name",
         help: "On the owner card (boot screen).",
-        get: |s| s.owner[0].as_bytes(),
-        set: |s, v| s.owner[0].set(v),
-        max: 20,
+        get: |s| s.owner_line(0).as_bytes().to_vec(),
+        set: |s, v| s.set_owner_line(0, v),
+        max: OWNER_MAX[0],
         call: false,
     },
     TextField {
         id: "owner.phone",
         name: "Phone",
         help: "On the owner card.",
-        get: |s| s.owner[1].as_bytes(),
-        set: |s, v| s.owner[1].set(v),
-        max: 20,
+        get: |s| s.owner_line(1).as_bytes().to_vec(),
+        set: |s, v| s.set_owner_line(1, v),
+        max: OWNER_MAX[1],
         call: false,
     },
     TextField {
         id: "owner.email",
         name: "E-mail",
         help: "On the owner card.",
-        get: |s| s.owner[2].as_bytes(),
-        set: |s, v| s.owner[2].set(v),
-        max: 20,
+        get: |s| s.owner_line(2).as_bytes().to_vec(),
+        set: |s, v| s.set_owner_line(2, v),
+        max: OWNER_MAX[2],
         call: false,
     },
 ];
@@ -258,7 +258,7 @@ impl TextField {
     }
 
     fn item(&self, s: &Settings, path: &str, sub: &str) -> Item {
-        let v = String::from_utf8_lossy((self.get)(s)).into_owned();
+        let v = String::from_utf8_lossy(&(self.get)(s)).into_owned();
         Item {
             id: self.id.into(),
             path: path.into(),
@@ -1777,7 +1777,7 @@ mod tests {
         assert_eq!(item(&v, "0 4 2 2").kind, Kind::Pick);
         let mut speeds = item(&v, "0 4 2 5").choices.clone();
         speeds.sort();
-        assert_eq!(speeds, ["1200", "2400"], "DEC-4: the chip modem's speeds");
+        assert_eq!(speeds, ["1200", "2400", "512"], "DEC-4, DEC-23.2: the chip modem's speeds");
         let call = item(&v, "0 8 6 1");
         assert_eq!((call.kind, call.value.as_str()), (Kind::Text, "N0CALL"));
         // Not here: Dry TX (this power-on, not a setting), APRS Settings' (its record's and MENU 0 5's
@@ -1845,6 +1845,14 @@ mod tests {
         let new = set(&rec, "owner.name", "Alex").unwrap();
         assert_eq!(settings_of(&new).owner[0].as_bytes(), b"Alex");
         assert!(set(&rec, "owner.name", "x".repeat(21).as_str()).is_err());
+        // SETUP-11.1: the e-mail takes 40 characters, its last 20 in the record's own field (ferrite#378).
+        let mail = "alex.harvey.radio@ferritefw.example.org";
+        let new = set(&rec, "owner.email", mail).unwrap();
+        assert_eq!(settings_of(&new).owner_line(2).as_bytes(), mail.as_bytes());
+        assert_eq!(settings_of(&new).owner[2].as_bytes(), &mail.as_bytes()[..20]);
+        assert_eq!(item(&view(&new), "owner.email").value, mail);
+        assert!(set(&rec, "owner.email", "x".repeat(41).as_str()).is_err());
+        assert!(set(&rec, "owner.phone", "1".repeat(21).as_str()).is_err());
         assert!(diff(&rec, &rec).is_empty());
         // Channel-only mode on: still changed (the menu walk runs with it off, and it stays on).
         let mut co = settings_of(&rec);

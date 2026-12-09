@@ -283,6 +283,41 @@ test("install: the website's release comes from the feed (ferrite#293)", async (
   await expect(page.getByText("No Ferrite image")).toHaveCount(0);
 });
 
+/** A file picked under Advanced while the website's release is still downloading stays the one Install sends: the
+ *  release that lands after it doesn't replace it (a radio got ferritefw.dev's 0.9.10 instead of the picked test
+ *  image, Dec 7, 2026). */
+test("install: a file picked before the website's release lands stays picked", async ({ page }) => {
+  const ffw = feedFfw(ferriteBtf);
+  await page.route("**/firmware/**", (route: Route) => {
+    const name = route.request().url().split("/firmware/")[1].split("?")[0];
+    if (name === "manifest.json") return route.fulfill({ json: { reader: { version: "reader", file: "reader-test.btf", sha256: sha(readerBtf) } } });
+    return name === "reader-test.btf" ? route.fulfill({ body: readerBtf, contentType: "application/octet-stream" }) : route.fulfill({ status: 404 });
+  });
+  await page.route("https://ferritefw.dev/releases/latest.json*", (route: Route) =>
+    route.fulfill({
+      json: {
+        format: "ferrite-feed-1",
+        ferrite: { version: "v9.8.7", protocol: 1, file: "ferrite-9.8.7.ffw", url: "https://ferritefw.dev/releases/ferrite-9.8.7.ffw", sha256: sha(ffw) },
+        console: { version: "0.0.1" },
+      },
+    }),
+  );
+  let land!: () => void;
+  const landed = new Promise<void>((ok) => (land = ok));
+  await page.route("https://ferritefw.dev/releases/ferrite-9.8.7.ffw*", async (route: Route) => {
+    await landed; // the download takes a while: the owner picks a file meanwhile
+    await route.fulfill({ body: ffw, contentType: "application/octet-stream" });
+  });
+  await open(page);
+  await allowUnsigned(page);
+  await page.getByLabel("Ferrite file").setInputFiles({ name: "picked.btf", mimeType: "application/octet-stream", buffer: Buffer.from(ferriteBtf) });
+  await expect(page.locator('p[data-k="release"]')).toContainText("picked.btf");
+  land();
+  await expect.poll(async () => (await page.evaluate(() => (window as any).ferrite.debugLines())).join("\n")).toContain("the release arrived after a picked file: the file stays");
+  await expect(page.locator('p[data-k="release"]')).toContainText("picked.btf");
+  await expect(page.locator('p[data-k="release"]')).not.toContainText("from ferritefw.dev");
+});
+
 test("install: no bundled release and the feed offline: said, a file still works (ferrite#293)", async ({ page }) => {
   // The reader served too: a reader that didn't load (the preview answers its index.html, whose checksum is wrong)
   // put its own error over the feed's in the one release message, a few milliseconds after the feed's, so this saw

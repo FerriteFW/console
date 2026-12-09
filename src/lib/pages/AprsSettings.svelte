@@ -111,6 +111,7 @@
     {/if}
   </div>
   {#if s.error}<div class="pg-banner">{s.error}</div>{/if}
+  {#if s.lengthNote}<div class="pg-banner" data-k="length-note">{s.lengthNote}</div>{/if}
   {#if notice}<div class="pg-banner ok" aria-live="polite">{notice} <button class="x" aria-label="Dismiss" onclick={() => (notice = "")}>✕</button></div>{/if}
   {#each s.view?.notes ?? [] as n, i (i)}<div class="pg-banner warn">{n}</div>{/each}
 

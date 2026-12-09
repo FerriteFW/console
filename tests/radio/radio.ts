@@ -151,14 +151,14 @@ export const stockRound = () => flashing() && process.env.FERRITE_RADIO_STOCK ==
  *  nicFW: the install finds no SSB patch and Firmware › Add SSB adds it (stages 62, 70, 75). */
 export const nicfwRound = () => stockRound() && process.env.FERRITE_RADIO_NICFW === "1";
 /** nicFW's image for stage 62: FERRITE_RADIO_NICFW_BTF, else the archived v6.00.15x. */
-export const nicfwBtf = () => process.env.FERRITE_RADIO_NICFW_BTF ?? join(root, "..", "..", "firmware", "nicfw950_v6.00.15x.btf");
+export const nicfwBtf = () => process.env.FERRITE_RADIO_NICFW_BTF ?? join(root, "..", "firmware", "nicfw950_v6.00.15x.btf");
 /** Stage 62 put nicFW on the radio (stage 70 then expects no SSB patch found; stage 75 adds it). */
 export const nicfwMark = () => join(runDir, "on-nicfw");
 
 /** The image Update installs: FERRITE_RADIO_IMAGE, else ferrite's tx-bench build (`tools/mkbtf.sh tx-bench`). */
 export const updateImage = () => process.env.FERRITE_RADIO_IMAGE ?? join(ferriteDir, "target", "ferrite-txbench.ffw");
 /** Stock's firmware for Back to stock: FERRITE_RADIO_STOCK_BTF, else the archived V0.29. */
-export const stockBtf = () => process.env.FERRITE_RADIO_STOCK_BTF ?? join(root, "..", "..", "firmware", "stock", "RT_950Pro_V0.29_OEM.BTF");
+export const stockBtf = () => process.env.FERRITE_RADIO_STOCK_BTF ?? join(root, "..", "firmware", "stock", "RT_950Pro_V0.29_OEM.BTF");
 /** The run's whole-radio .ferrite (stage 50), which stage 85 writes back after the stock round. */
 export const everythingFile = () => join(runDir, "everything.ferrite");
 /** Set by stage 60 once the radio is on stock: stages 70 and 85 run only then. */

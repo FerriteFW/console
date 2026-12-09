@@ -236,7 +236,7 @@ Every crate is used unmodified; each one's source is on crates.io under its name
 | rfd | 0.15.4 | MIT | MIT |
 | ring | 0.17.14 | Apache-2.0 AND ISC | Apache-2.0 AND ISC |
 | rustc-hash | 2.1.3 | Apache-2.0 OR MIT | MIT |
-| rustix | 1.1.5 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | MIT |
+| rustix | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | MIT |
 | rustls | 0.23.46 | Apache-2.0 OR ISC OR MIT | MIT |
 | rustls-native-certs | 0.8.5 | Apache-2.0 OR ISC OR MIT | MIT |
 | rustls-pki-types | 1.16.0 | MIT OR Apache-2.0 | MIT |
@@ -296,7 +296,7 @@ Every crate is used unmodified; each one's source is on crates.io under its name
 | time-core | 0.1.9 | MIT OR Apache-2.0 | MIT |
 | tinystr | 0.8.4 | Unicode-3.0 | Unicode-3.0 |
 | tinyvec | 1.13.3 | Zlib OR Apache-2.0 OR MIT | MIT |
-| tokio | 1.54.0 | MIT | MIT |
+| tokio | 1.54.1 | MIT | MIT |
 | tokio-rustls | 0.26.6 | MIT OR Apache-2.0 | MIT |
 | tokio-stream | 0.1.19 | MIT | MIT |
 | tokio-util | 0.7.20 | MIT | MIT |
@@ -8867,7 +8867,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### rustix 1.1.5
+### rustix 1.1.6
 
 ```
 Permission is hereby granted, free of charge, to any
@@ -10871,7 +10871,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### tokio 1.54.0
+### tokio 1.54.1
 
 ```
 MIT License
