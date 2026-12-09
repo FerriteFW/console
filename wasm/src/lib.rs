@@ -939,6 +939,15 @@ pub fn backup_check(b: &[u8]) -> String {
     json(&install::check_backup(b))
 }
 
+/// console#177: the old Ferrite data in an Install backup, decoded: `{layout, channels, zones, settings, contacts,
+/// why, notes, parts}` (`parts`: the codeplug's channels, settings and contacts JSON, each when found). `radio` is
+/// JSON `{firmware, callsign, ...}`.
+#[wasm_bindgen]
+pub fn recover_backup(b: &[u8], saved: &str, radio: &str) -> Result<String, JsError> {
+    let r = from_json(radio, "radio")?;
+    Ok(json(&ferrite_console_core::recover::recover(b, saved, r)))
+}
+
 /// An image check `{blocks, image_len, version, crc32, sha256, problems}` for `kind` "reader", "restorer" or "stock".
 #[wasm_bindgen]
 pub fn image_check(kind: &str, btf: &[u8]) -> String {

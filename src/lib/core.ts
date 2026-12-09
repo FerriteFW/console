@@ -581,6 +581,18 @@ export const sha256Hex = (b: Uint8Array): string => wasm.sha256_hex(b);
 export type SignatureCheck = { signed: string | null; error: string | null };
 export const signatureCheck = (image: Uint8Array, minisig: string): SignatureCheck => JSON.parse(wasm.signature_check(image, minisig));
 export const backupCheck = (b: Uint8Array): BackupCheck => JSON.parse(wasm.backup_check(b));
+/** console#177: what an Install backup's old Ferrite data holds (core/src/recover.rs); `parts` are the codeplug's. */
+export type Recovered = {
+  layout: number | null;
+  channels: number;
+  zones: number;
+  settings: boolean;
+  contacts: number;
+  why: string;
+  notes: string[];
+  parts: { channels?: string; settings?: string; contacts?: string };
+};
+export const recoverBackup = (b: Uint8Array, saved: string, radio: Record<string, string>): Recovered => JSON.parse(wasm.recover_backup(b, saved, js(radio)));
 /** The Rust reader speaks fdumpz (BACKUP-9.6); hwtest's reader doesn't. */
 export const readerHasFdumpz = (btf: Uint8Array): boolean => wasm.reader_has_fdumpz(btf);
 export const imageCheck = (kind: "reader" | "restorer" | "stock", btf: Uint8Array): ImageCheck => JSON.parse(wasm.image_check(kind, btf));
