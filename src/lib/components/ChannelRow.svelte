@@ -15,6 +15,7 @@
     onselect,
     onopen,
     dragFrom,
+    movable = true,
     ongrab,
     onletgo,
     ondropon,
@@ -31,6 +32,8 @@
     onopen: () => void;
     /** The channel being dragged (by number), or null. */
     dragFrom: number | null;
+    /** The list is in number order, so a channel can be dragged or stepped to another number (console#120). */
+    movable?: boolean;
     ongrab: () => void;
     onletgo: () => void;
     /** The dragged channel dropped on this row: it takes this row's number. */
@@ -128,7 +131,7 @@
   <td class="num sticky2">
     <button
       class="grip"
-      draggable="true"
+      draggable={movable}
       ondragstart={grab}
       ondragend={() => {
         over = false;
@@ -136,7 +139,7 @@
       }}
       onkeydown={key}
       aria-label={`Move channel ${c.number}: drag, or ↑ ↓`}
-      title="Drag to move this channel (it takes the number it's dropped on), or focus here and press ↑ ↓">⠿</button
+      title={movable ? "Drag to move this channel (it takes the number it's dropped on), or focus here and press ↑ ↓" : "Sorted for viewing: sort by number to move channels"}>⠿</button
     >
     <button class="open" onclick={onopen} aria-label={`Details for channel ${c.number}`} title="All of this channel's fields">{c.number}</button>
   </td>

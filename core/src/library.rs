@@ -7,7 +7,8 @@
 //! - free channel numbers: the first run of free numbers that holds them all, else the gaps from 1; zones by name (an existing one, or a new one at the end);
 //! - every channel checked by ferrite's own link code ([`crate::plan::check_channel`]): a channel ferrite won't
 //!   let transmit is retried as RX only (and said so); one it refuses outright is skipped with its words;
-//! - an entry the table already holds (same RX, TX, mode and zone) is skipped.
+//! - an entry the table already holds (same RX, TX, mode and zone, and the same name, or one of the two unnamed) is
+//!   skipped: two repeaters that share a frequency, shift and tones, with their own names, both go in (console#71).
 //!
 //! Also here: places as typed (`lat,lon`, a grid square, an NMEA GGA sentence or the terminal's answers),
 //! distances, airport channel names and licensees' organization names and groups.
@@ -121,7 +122,16 @@ pub fn add(items: &[Item], table: &Set, split: bool) -> Added {
         let mode = if c.mode == "NAM" { "AM".to_string() } else { c.mode.clone() };
         (c.rx.clone(), c.duplex.clone(), c.offset.clone(), mode, c.zone)
     };
-    let mut have: std::collections::BTreeSet<_> = table.channels.iter().map(key).collect();
+    // console#71: and with each, the names it goes by (upper case): two repeaters on one frequency, shift and tone
+    // (F5ZIN and F1ZEE) are two channels; the same name again, or a channel with no name, is the same one.
+    let mut have: BTreeMap<_, Vec<String>> = BTreeMap::new();
+    for c in &table.channels {
+        have.entry(key(c)).or_default().push(c.name.trim().to_ascii_uppercase());
+    }
+    let held = |have: &BTreeMap<_, Vec<String>>, v: &ChanView| {
+        let name = v.name.trim().to_ascii_uppercase();
+        have.get(&key(v)).is_some_and(|ns: &Vec<String>| ns.iter().any(|n| n.is_empty() || name.is_empty() || *n == name))
+    };
     for it in items {
         let label = if it.name.is_empty() { format!("{:.4} MHz", it.rx) } else { it.name.clone() };
         // The zone: by name, else a new one.
@@ -171,7 +181,7 @@ pub fn add(items: &[Item], table: &Set, split: bool) -> Added {
                 v.offset = mhz_text(tx);
             }
         }
-        if have.contains(&key(&normal(&v))) {
+        if held(&have, &normal(&v)) {
             out.notes.push(format!("{label}: already in the table: skipped"));
             out.skipped += 1;
             continue;
@@ -265,7 +275,7 @@ pub fn add(items: &[Item], table: &Set, split: bool) -> Added {
             }
         };
         let v = normal(&v);
-        have.insert(key(&v));
+        have.entry(key(&v)).or_default().push(v.name.trim().to_ascii_uppercase());
         used.insert(v.number);
         if let Some(n) = v.zone.and_then(|z| counts.get_mut(z as usize)) {
             *n += 1;
@@ -854,6 +864,31 @@ mod tests {
         assert!(a.channels.is_empty(), "{:?}", a.channels);
     }
 
+    /// console#71: F5ZIN and F1ZEE share a frequency, shift and tones: both go in, as two channels. The same
+    /// repeater again (in this add, or already in the table, in any case), or an unnamed channel on its frequency, is
+    /// still a duplicate.
+    #[test]
+    fn same_frequency_repeaters() {
+        let rep = |name: &str| {
+            let mut r = item(name, 145.6, Some(145.0), "FM", "F");
+            r.tone = Some("123.0".into());
+            r
+        };
+        let a = add(&[rep("F5ZIN"), rep("F1ZEE"), rep("F5ZIN")], &Set::default(), true);
+        let names: Vec<&str> = a.channels.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["F5ZIN", "F1ZEE"], "{:?}", a.notes);
+        assert_eq!((a.skipped, a.notes.as_slice()), (1, ["F5ZIN: already in the table: skipped".to_string()].as_slice()));
+        // Into a table that holds them: both are re-adds; a third name on the same frequency goes in.
+        let t = Set { zones: a.zones.clone(), channels: a.channels.clone() };
+        let b = add(&[rep("f1zee"), rep("F5ZIN"), rep("F1XYZ")], &t, true);
+        assert_eq!(b.channels.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["F1XYZ"], "{:?}", b.notes);
+        assert_eq!(b.skipped, 2);
+        // A channel with no name on that frequency counts as the repeater.
+        let mut t = Set { zones: a.zones.clone(), channels: vec![a.channels[0].clone()] };
+        t.channels[0].name.clear();
+        assert!(add(&[rep("F1ZEE")], &t, true).channels.is_empty());
+    }
+
     /// Ferrite's refusals: a frequency it can't tune is skipped with its words; a mode it hasn't (DV) too.
     #[test]
     fn refusals() {
@@ -864,16 +899,18 @@ mod tests {
         assert!(a.notes[1].contains("mode"), "{:?}", a.notes);
     }
 
-    /// The same entry twice, or one the table holds, goes in once.
+    /// The same entry twice, or one the table holds, goes in once; two with their own names on one frequency both go
+    /// in (console#71).
     #[test]
     fn duplicates() {
         let items = [
             item("Calling", 146.52, None, "FM", ""),
             item("A", 146.94, None, "FM", ""),
             item("B", 146.94, None, "FM", ""),
+            item("a", 146.94, None, "FM", ""),
         ];
         let a = add(&items, &table(), true);
-        assert_eq!(a.channels.len(), 1, "{:?} {:?}", a.notes, a.channels);
+        assert_eq!(a.channels.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["A", "B"], "{:?}", a.notes);
         assert_eq!(a.skipped, 2);
     }
 

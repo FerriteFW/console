@@ -170,10 +170,43 @@ test.describe.serial("zones", () => {
     expect(await state(page, (f) => f.channels.pending)).toBe(0);
   });
 
-  test("delete a zone the test made, as before", async () => {
-    test.skip(made < 0, "the radio had zones");
-    await pickZone(made);
-    await page.getByRole("button", { name: `Delete zone ${made + 1}`, exact: true }).click();
-    await expect(page.getByText(/^Deleted zone 1 "E2E zone"/)).toBeVisible();
+  test("delete a zone: with its channels (asked first, one undo), or keeping them", async () => {
+    // The zone the test made, else the radio's first zone with channels (put back by Undo: nothing is written).
+    const before = await table();
+    const zi = made >= 0 ? made : before.zones.findIndex((_: any, i: number) => before.channels.some((c: any) => c.zone === i));
+    test.skip(zi < 0, "no zone with channels");
+    await pickZone(zi);
+    const name = before.zones[zi].name;
+    const mine = before.channels.filter((c: any) => c.zone === zi).map((c: any) => c.number as number);
+    const del = page.getByRole("button", { name: `Delete zone ${zi + 1}`, exact: true });
+    const ask = page.getByRole("group", { name: `Delete zone ${zi + 1}?` });
+    const n = `${mine.length} channel${mine.length === 1 ? "" : "s"}`;
+    // console#46: a zone with channels asks first, with the count; Cancel leaves it be.
+    await del.click();
+    await expect(ask).toContainText(`holds ${n}`);
+    await ask.getByRole("button", { name: "Cancel" }).click();
+    await expect(ask).toHaveCount(0);
+    expect(JSON.stringify(await table())).toBe(JSON.stringify(before));
+    // The zone and its channels go, then one Undo puts both back.
+    await del.click();
+    await ask.getByRole("button", { name: `Delete the zone and its ${n}` }).click();
+    await expect(page.getByText(`Deleted zone ${zi + 1} "${name}" and its ${n}.`)).toBeVisible();
+    let t = await table();
+    expect(t.zones.length).toBe(before.zones.length - 1);
+    expect(t.channels.filter((c: any) => mine.includes(c.number))).toHaveLength(0);
+    await toolbar().getByRole("button", { name: /Undo/ }).click();
+    expect(JSON.stringify(await table())).toBe(JSON.stringify(before));
+    // The other choice, as before: the zone goes, its channels stay in no zone.
+    await pickZone(zi);
+    await del.click();
+    await ask.getByRole("button", { name: "Delete the zone, keep its channels" }).click();
+    await expect(page.getByText(`Deleted zone ${zi + 1} "${name}"; its ${n} now in no zone.`)).toBeVisible();
+    t = await table();
+    expect(t.channels.filter((c: any) => mine.includes(c.number) && c.zone === null)).toHaveLength(mine.length);
+    // A zone the radio had comes back (the test made none to delete).
+    if (made < 0) {
+      await toolbar().getByRole("button", { name: /Undo/ }).click();
+      expect(JSON.stringify(await table())).toBe(JSON.stringify(before));
+    }
   });
 });

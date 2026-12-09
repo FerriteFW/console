@@ -81,11 +81,24 @@
   }
   const pri = (v: string) => (v.trim() === "" ? null : Number(v));
 
-  function deleteZone(z: Zone) {
+  /** The zone whose Delete asks what to do with its channels (console#46), by number. */
+  let asking = $state<number | null>(null);
+  $effect(() => {
+    if (asking !== null && asking !== pickedN) asking = null;
+  });
+
+  /** Delete: an empty zone goes at once; one with channels asks first, keep them (to no zone) or delete them too. */
+  function askDelete(z: Zone) {
+    if (counts.get(z.number - 1)) asking = z.number;
+    else deleteZone(z, false);
+  }
+
+  function deleteZone(z: Zone, withChannels: boolean) {
     const n = counts.get(z.number - 1) ?? 0;
-    channels.deleteZone(z.number);
-    pickedN = null;
-    onsay(`Deleted zone ${z.number} "${z.name}"${n ? `; its ${plural(n, "channel")} now in no zone` : ""}.`, true);
+    channels.deleteZone(z.number, withChannels);
+    asking = pickedN = null;
+    const what = !n ? "" : withChannels ? ` and its ${plural(n, "channel")}` : `; its ${plural(n, "channel")} now in no zone`;
+    onsay(`Deleted zone ${z.number} "${z.name}"${what}.`, true);
   }
 
   /** ▲ ▼ or a drag: the channel at place `i` in the zone to place `j`. The zone's own numbers are shared out again in
@@ -221,10 +234,23 @@
             title="Move this zone down the list (its channels go with it); or drag it in the list">▼</button
           >
         </span>
-        <button class="btn danger" title="Delete this zone; its channels go to no zone (undoable)" aria-label={`Delete zone ${zone.number}`} onclick={() => deleteZone(zone)}
-          >Delete</button
+        <button
+          class="btn danger"
+          title="Delete this zone; with channels in it, you choose to keep them (in no zone) or delete them too (undoable)"
+          aria-label={`Delete zone ${zone.number}`}
+          aria-expanded={asking === zone.number}
+          onclick={() => (asking === zone.number ? (asking = null) : askDelete(zone))}>Delete</button
         >
       </header>
+      {#if asking === zone.number}
+        {@const n = members.length}
+        <div class="ask" role="group" aria-label={`Delete zone ${zone.number}?`}>
+          <span>Zone {zone.number} "{zone.name}" holds {plural(n, "channel")}. Delete the zone only, or the zone and its channels? Undo puts either back.</span>
+          <button class="btn quiet sm" onclick={() => (asking = null)}>Cancel</button>
+          <button class="btn sm" onclick={() => deleteZone(zone, false)} title="Its channels stay, in no zone">Delete the zone, keep its channels</button>
+          <button class="btn danger sm" onclick={() => deleteZone(zone, true)}>Delete the zone and its {plural(n, "channel")}</button>
+        </div>
+      {/if}
       {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
 
       <div class="settings">
@@ -484,6 +510,23 @@
   }
   .back {
     display: none;
+  }
+  .ask {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-top: 10px;
+    padding: 8px 10px;
+    border: 1px solid var(--red);
+    border-radius: 6px;
+  }
+  .ask span {
+    flex: 1 1 100%;
+  }
+  .sm {
+    padding: 2px 10px;
+    font-size: 12px;
   }
   .problem {
     margin-top: 10px;
