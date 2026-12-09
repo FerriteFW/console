@@ -36,7 +36,7 @@ import {
 } from "./core";
 import { sleep, type Transport } from "./transport/types";
 import { debugLog } from "./debuglog";
-import { dataAgain, STREAM_RETRY_SKIP, UnlockStrip, answerTimer, streamFate } from "./linkbits";
+import { dataAgain, UnlockStrip, answerTimer, streamFate, streamSkip } from "./linkbits";
 
 /** A message type's name for the debug log ("WRITE_MANY"). */
 const msgName = (ty: number) => Object.entries(P.msg).find(([, v]) => v === ty)?.[0] ?? `0x${ty.toString(16)}`;
@@ -463,7 +463,7 @@ export class Link {
     });
     // past the frames' seqs, and any still on the way; after a gap well past them, so a late one is told from the
     // next stream's (issue #95)
-    this.session.skip(gap ? STREAM_RETRY_SKIP : Math.max(frames.length, 1) + 1);
+    this.session.skip(streamSkip(frames.length, gap));
     const last = frames[frames.length - 1];
     if (last && last[0] === 0xff && !gap) throw new RadioError(STREAM, last[1], last.slice(2));
     if (gap) {

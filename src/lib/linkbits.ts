@@ -19,19 +19,27 @@ export function answerTimer<T>(register: (resolve: (a: T | null) => void) => voi
 
 /**
  * LINK-50: what a STREAM answer with `seq` is to the stream whose request went with `start` and has `have` frames so
- * far: its next frame, a gap (a frame of its own missing: seqs ahead of the next), or a stray (seqs behind its
- * start, within half the seq space: a late frame of a stream before it, issue #95). Behind and ahead are told apart
- * by the distance from `start`, so a retried stream starts well past the one before ([`STREAM_RETRY_SKIP`]).
+ * far: its next frame, a gap (a frame of its own missing: seqs ahead of the next), or a stray (seqs behind the next,
+ * within half the seq space: a late frame of a stream before it, issue #95). Told by the distance from the next seq,
+ * not from `start`: a stream of a full channel set runs past 128 frames (3,000 channels are about 620), and its
+ * frames from the 129th on were taken for strays, so every such read stopped there and asked again (console#191).
  */
 export function streamFate(seq: number, start: number, have: number): "next" | "gap" | "stray" {
-  const d = (seq - start + 256) % 256;
+  const d = (seq - start - have + 256 * 256) % 256;
   if (d >= 128) return "stray";
-  return d === have ? "next" : "gap";
+  return d === 0 ? "next" : "gap";
 }
 
-/** Seqs skipped after a stream with a gap: its late frames then fall behind the next stream's start (issue #95).
- *  A stream is never near this long (a UI readback is a few pages), and the next one starts within 128 after it. */
+/** Seqs skipped past the last frame seen after a stream with a gap: its late frames then fall behind the next
+ *  stream's start (issue #95), however long the stream ran ([`streamSkip`]). */
 export const STREAM_RETRY_SKIP = 64;
+
+/** How far the session's seq moves on after a stream that went with `start` and took `have` frames (the request's
+ *  own seq is taken already): past its frames, and after a gap [`STREAM_RETRY_SKIP`] more. In 0-255 (the core's
+ *  `skip` takes a byte). */
+export function streamSkip(have: number, gap: boolean): number {
+  return ((gap ? have + STREAM_RETRY_SKIP : Math.max(have, 1) + 1) % 256 + 256) % 256;
+}
 
 const BANG = 0x21;
 
