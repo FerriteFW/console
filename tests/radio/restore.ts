@@ -40,8 +40,21 @@ const setupNow = (page: Page) =>
     return { id: ui?.screen?.id ?? null, page: n ? Number(n[1]) : null, head: head?.[1] ?? null, t };
   });
 
-/** Setup's Region list, top to bottom (ferrite-app settings: REGION_ORDER over REGION_LIST). */
-const SETUP_REGIONS = ["Canada", "Australia", "Europe", "Japan", "New Zealand", "United Kingdom", "United States", "Other"];
+/** Setup's Region list, top to bottom (ferrite-app settings: REGION_ORDER over REGION_LIST). It shows 9 rows at a
+ *  time and scrolls with DOWN, so every region is still DOWN presses from the first row. */
+const SETUP_REGIONS = [
+  "Canada",
+  "Australia",
+  "China",
+  "Europe",
+  "Japan",
+  "Latin America",
+  "New Zealand",
+  "Philippines",
+  "United Kingdom",
+  "United States",
+  "Other",
+];
 
 /** The Region the run's backup holds (its settings.json: settings, "0 9 4 Region"). */
 function backupRegion(): string {

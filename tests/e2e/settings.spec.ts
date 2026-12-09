@@ -200,7 +200,7 @@ test("LINK-21.4: a file whose region isn't the radio's: the rest is written, the
   // The settings record's region byte (ferrite-app persist.rs's order: 0 not chosen, else 1 + REGION_LIST's index).
   const REGION_AT = 71;
   const rec: string = file.record;
-  const codes = ["Not set", "United States", "Canada", "United Kingdom", "Europe", "Australia", "New Zealand", "Japan", "Other"];
+  const codes = ["Not set", "United States", "Canada", "United Kingdom", "Europe", "Australia", "New Zealand", "Japan", "Other", "China", "Latin America", "Philippines"];
   expect(codes[parseInt(rec.slice(REGION_AT * 2, REGION_AT * 2 + 2), 16)], "the record's region byte is where this test looks").toBe(region);
   const other = region === "United States" ? 2 : 1;
   file.record = rec.slice(0, REGION_AT * 2) + other.toString(16).padStart(2, "0") + rec.slice(REGION_AT * 2 + 2);
