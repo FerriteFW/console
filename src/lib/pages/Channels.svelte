@@ -25,6 +25,7 @@
   import { radio } from "../radio.svelte";
   import { DEV_TOOLS } from "../devtools";
   import { channelChoices, loadCore, type Channel, type Choices } from "../core";
+  import { SORTS, sortChannels, sortKey } from "../chansort";
 
   /** A per-viewer preference (localStorage may be blocked: then it's just not kept). */
   function readPref(k: string): string | null {
@@ -71,6 +72,11 @@
   /** console#55: empty numbers shown as rows (kept per viewer). */
   let showEmpty = $state(readPref("ferrite.channels.showEmpty") === "1");
   $effect(() => writePref("ferrite.channels.showEmpty", showEmpty ? "1" : "0"));
+  /** console#120: the list's order, for viewing only (kept per viewer): a channel keeps its number. */
+  let sortBy = $state(sortKey(readPref("ferrite.channels.sort")));
+  $effect(() => writePref("ferrite.channels.sort", sortBy));
+  /** Moving channels (drag, ↑ ↓ on a handle) follows the radio's order: only when sorted by number. */
+  const movable = $derived(sortBy === "number");
   /** A row's menu (right-click, or its ⋯): the channel and where. */
   let rowMenu = $state<{ n: number; x: number; y: number } | null>(null);
   /** Move to…: the channels (in number order) and the first number typed. */
@@ -84,14 +90,16 @@
   const baseNums = $derived(new Set((channels.base?.channels ?? []).map((c) => c.number)));
   const shown = $derived.by(() => {
     const q = search.trim().toLowerCase();
-    return t.channels.filter((c) => {
+    const list = t.channels.filter((c) => {
       if (zoneFilter === "none" && c.zone !== null) return false;
       if (zoneFilter !== "all" && zoneFilter !== "none" && c.zone !== Number(zoneFilter)) return false;
       return !q || c.name.toLowerCase().includes(q) || c.rx.startsWith(q) || String(c.number) === q;
     });
+    return movable ? list : sortChannels(list, sortBy);
   });
-  /** Empty numbers show only over the whole table (not a zone or a search: those rows aren't neighbours). */
-  const gapsOn = $derived(showEmpty && zoneFilter === "all" && !search.trim());
+  /** Empty numbers show only over the whole table in number order (not a zone, a search or another sort: those rows
+   *  aren't neighbours). */
+  const gapsOn = $derived(showEmpty && zoneFilter === "all" && !search.trim() && movable);
   /** The table's rows: channels, and with `gapsOn` the empty numbers between them (a run of more than 5 as one row)
    *  and the one after the last. */
   type Row = { c: Channel; gap?: undefined } | { gap: [number, number]; c?: undefined };
@@ -330,7 +338,7 @@
   function dropOn(to: number, gap = false) {
     const from = dragFrom;
     dragFrom = null;
-    if (from === null || from === to) return;
+    if (from === null || from === to || !movable) return;
     if (selected.has(from) && selected.size > 1) {
       const picked = [...selected].sort((a, b) => a - b);
       const start = gap || to < from ? to : Math.max(1, to - picked.length + 1);
@@ -343,6 +351,7 @@
 
   /** ↑ ↓ on a handle: the channel takes the number of the one above or below it as shown, the handle keeps focus. */
   async function step(n: number, dir: -1 | 1) {
+    if (!movable) return say("The list is sorted for viewing: sort by number to move channels.");
     const i = shown.findIndex((c) => c.number === n);
     const next = shown[i + dir];
     if (i < 0 || !next) return;
@@ -465,7 +474,10 @@
           {#each t.zones as z (z.number)}<option value={String(z.number - 1)}>{z.number} {z.name}</option>{/each}
         </select>
         <input class="search" type="search" placeholder="Find: name, MHz or number" aria-label="Find a channel" bind:value={search} />
-        <label class="gaps" title={zoneFilter === "all" && !search.trim() ? "Show the free numbers between channels as empty rows: drop a channel there, or add one" : "Empty numbers show with All zones and no search"}>
+        <select bind:value={sortBy} aria-label="Sort the list" title="The order shown here only: channels keep their numbers, and nothing is written to the radio">
+          {#each SORTS as o (o.key)}<option value={o.key}>{o.label}</option>{/each}
+        </select>
+        <label class="gaps" title={zoneFilter === "all" && !search.trim() && movable ? "Show the free numbers between channels as empty rows: drop a channel there, or add one" : "Empty numbers show with All zones, no search and sorted by number"}>
           <input type="checkbox" bind:checked={showEmpty} /> Show empty numbers
         </label>
       </div>
@@ -652,6 +664,7 @@
                     {dragFrom}
                     ongrab={() => (dragFrom = c.number)}
                     onletgo={() => (dragFrom = null)}
+                    {movable}
                     ondropon={() => dropOn(c.number)}
                     onstep={(dir) => void step(c.number, dir)}
                     onmenu={(x, y) => (rowMenu = { n: c.number, x, y })}
