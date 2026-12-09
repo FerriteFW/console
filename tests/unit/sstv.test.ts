@@ -4,11 +4,16 @@ import assert from "node:assert/strict";
 import {
   coverRect,
   decodeHeader,
+  decodeSlotHeader,
   encodeHeader,
+  KIND_RECEIVED,
+  KIND_SEND,
   fromRgb565,
   modeName,
   nameOf,
   pixelsAddr,
+  RECEIVED_SLOTS,
+  SEND_SLOTS,
   sendHeader,
   slotAddr,
   toRgb565,
@@ -17,7 +22,9 @@ import {
 } from "../../src/lib/sstv.ts";
 
 test("sstv: slot addresses (SSTV-4)", () => {
-  // decision 404: four slots from 0x15D000, past the stock bootloader's fonts (one to send, three received)
+  // decision 404: four slots from 0x15D000, past the stock bootloader's fonts; decision 558: two to send, two received
+  assert.deepEqual(SEND_SLOTS, [0, 1]);
+  assert.deepEqual(RECEIVED_SLOTS, [2, 3]);
   assert.equal(slotAddr(0), 0x15d000);
   assert.equal(slotAddr(1), 0x186000);
   assert.equal(slotAddr(3), 0x1d8000);
@@ -93,6 +100,23 @@ test("sstv: the write: 41 erases, the pixels in aligned 64-byte programs, the he
   assert.equal(header.length, 1);
   assert.equal(header[0].addr, slotAddr(0));
   assert.deepEqual(decodeHeader(header[0].payload.subarray(5)), h);
-  assert.throws(() => writePlan(1, px, h)); // a received slot
+  // slot 1 is the second to send (decision 558)
+  const two = writePlan(1, px, h);
+  assert.equal(two.body[0].addr, slotAddr(1));
+  assert.equal(two.header[0].addr, slotAddr(1));
+  assert.throws(() => writePlan(2, px, h)); // a received slot
+  assert.throws(() => writePlan(3, px, h));
   assert.throws(() => writePlan(0, px.subarray(1), h));
+});
+
+test("sstv: a slot's header counts only with the slot's kind (SSTV-4.1, decision 558)", () => {
+  const rx = encodeHeader({ kind: KIND_RECEIVED, vis: 8, flags: 0xfe, width: 320, lines: 240, time: 0, freq: 0, name: "", seq: 3 });
+  const send = encodeHeader(sendHeader("qsl.png", 0));
+  // a picture received into slot 1 before it became a slot to send reads as empty
+  assert.equal(decodeSlotHeader(1, rx), null);
+  assert.equal(decodeSlotHeader(0, rx), null);
+  assert.equal(decodeSlotHeader(0, send)?.kind, KIND_SEND);
+  assert.equal(decodeSlotHeader(1, send)?.name, "qsl");
+  assert.equal(decodeSlotHeader(2, rx)?.seq, 3);
+  assert.equal(decodeSlotHeader(3, send), null);
 });

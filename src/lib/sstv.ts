@@ -1,14 +1,14 @@
-// SSTV pictures on the radio (ferrite manual chapter 27a, SSTV-4, decisions 403 and 404): four slots in the SPI flash,
-// past the stock bootloader's fonts (0x0E0000-0x15CFFF, never written), each a 64-byte header and 320 x 256 pixels in
-// RGB565. Slot 0 holds the picture to send (Console writes it), 1 to 3 the three newest received. Pure: the slots' addresses, the header both ways, the pixels both ways, the cover crop, and
+// SSTV pictures on the radio (ferrite manual chapter 27a, SSTV-4, decisions 403, 404 and 558): four slots in the SPI
+// flash, past the stock bootloader's fonts (0x0E0000-0x15CFFF, never written), each a 64-byte header and 320 x 256
+// pixels in RGB565. Slots 0 and 1 hold the pictures to send (Console writes them), 2 and 3 received ones. Pure: the slots' addresses, the header both ways, the pixels both ways, the cover crop, and
 // the raw writes (`DATA_WRITE` ERASE and PROGRAM, LINK-60) that put a picture in a slot.
 
 export const BASE = 0x15d000;
 export const SLOT_SIZE = 0x29000;
 export const SLOTS = 4;
-/** Slot 0: the picture to send; 1 to 3: received. */
-export const SEND_SLOTS = [0];
-export const RECEIVED_SLOTS = [1, 2, 3];
+/** Slots 0 and 1: the pictures to send; 2 and 3: received (SSTV-4.1, decision 558). */
+export const SEND_SLOTS = [0, 1];
+export const RECEIVED_SLOTS = [2, 3];
 export const SECTOR = 4096;
 export const SECTORS = SLOT_SIZE / SECTOR; // 41
 export const PIXELS_AT = 0x1000;
@@ -27,6 +27,9 @@ const PROGRAM_MAX = 64;
 /** The first Ferrite with the picture slots: before it any `DATA_WRITE` starts an update (LINK-61), so Console
  *  writes pictures only to this or newer (reading is safe on any). 0.9.6 is the first release that carries SSTV. */
 export const PICTURES_FROM = "0.9.6";
+/** The first Ferrite with two slots to send (decision 558): an older one takes slot 1 for received pictures and
+ *  erases it ahead of the next, so Console writes slot 1 only to this or newer. */
+export const TWO_SEND_FROM = "0.9.12";
 
 export const slotAddr = (k: number) => BASE + k * SLOT_SIZE;
 export const pixelsAddr = (k: number) => slotAddr(k) + PIXELS_AT;
@@ -51,6 +54,16 @@ export type Header = {
 
 /** Bit 0 of flags clear: the picture is complete. */
 export const complete = (h: Header) => (h.flags & 1) === 0;
+
+/** SSTV-4.1: the kind of picture slot `k` holds: to send in slots 0 and 1, received in 2 and 3. */
+export const slotKind = (k: number) => (SEND_SLOTS.includes(k) ? KIND_SEND : KIND_RECEIVED);
+
+/** SSTV-4.1: slot `k`'s header, null unless its kind is the slot's (as the radio reads it): a picture received into
+ *  slot 1 before it became a slot to send reads as empty. */
+export const decodeSlotHeader = (k: number, b: Uint8Array): Header | null => {
+  const h = decodeHeader(b);
+  return h && h.kind === slotKind(k) ? h : null;
+};
 
 /** SSTV-4.3: the header from a slot's first bytes; null for an empty slot (no magic) or another format. */
 export function decodeHeader(b: Uint8Array): Header | null {
@@ -164,7 +177,7 @@ function programs(addr: number, bytes: Uint8Array): Op[] {
 }
 
 /**
- * SSTV-4.5: a picture to send into slot `k` (0): the slot's 41 sectors erased, the pixels programmed, the header
+ * SSTV-4.5: a picture to send into slot `k` (0 or 1): the slot's 41 sectors erased, the pixels programmed, the header
  * last (so a cut write leaves an empty slot, never a header over half a picture).
  */
 export function writePlan(k: number, px: Uint8Array, h: Header): { body: Op[]; header: Op[] } {
