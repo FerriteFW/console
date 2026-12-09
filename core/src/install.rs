@@ -110,7 +110,7 @@ fn shape_problems(b: &[u8]) -> Vec<String> {
 
 /// The layout version of a Ferrite header (ferrite-store's: magic "FRRT", version, 10 bytes the CRC takes as 0xFF,
 /// CRC-32 of the 16 bytes before) at `at`, or None.
-fn ferrite_header(b: &[u8], at: usize) -> Option<u16> {
+pub(crate) fn ferrite_header(b: &[u8], at: usize) -> Option<u16> {
     let h = b.get(at..at + 20)?;
     let mut body = [0u8; 16];
     body.copy_from_slice(&h[..16]);

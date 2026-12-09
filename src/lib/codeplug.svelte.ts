@@ -8,7 +8,7 @@ import { saveAs, saveLine } from "./download";
 import { aprsBackup, backupFile, loadCore, presetsFile, presetsRestore, settingsCodeplugPart } from "./core";
 import { aprsSettings } from "./aprsSettings.svelte";
 import { channels, type ChannelsFile } from "./channels.svelte";
-import { buildCodeplug, codeplugName, contactsJson, fingerprint, isZip, manifest, readCodeplug, readContacts, readDtmf, readQuick, readWaypoints, type Part, type Parts, type RadioMeta } from "./codeplug.ts";
+import { buildCodeplug, codeplugName, PARTS, contactsJson, fingerprint, isZip, manifest, readCodeplug, readContacts, readDtmf, readQuick, readWaypoints, type Part, type Parts, type RadioMeta } from "./codeplug.ts";
 import { lists, type ListKey } from "./lists.svelte";
 import { contacts } from "./contacts.svelte";
 import { partRadio, radio } from "./radio.svelte";
@@ -125,6 +125,18 @@ export async function putBack(k: Kept): Promise<string> {
   else if (k.kind === "settings") await settings.startWrite();
   else if (k.kind === "aprs") await aprsSettings.startWrite();
   else await lists[k.kind].startWrite();
+  return "";
+}
+
+/** console#177: parts (Install's recovered data) into their pages as unwritten changes, as Open… loads a file; each
+ *  page's Write then puts them on the radio, every record built again from them. "" when loaded, else why not. */
+export async function loadParts(parts: Parts, from: string): Promise<string> {
+  await loadCore();
+  for (const p of PARTS) {
+    if (parts[p] === undefined) continue;
+    const why = loadPart(p, parts[p]!, from);
+    if (why) return why;
+  }
   return "";
 }
 

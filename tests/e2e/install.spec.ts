@@ -498,6 +498,9 @@ test("install: old Ferrite data on a radio not running Ferrite is erased, once t
   const left = w.locator('[data-k="leftover"]');
   await expect(left).toContainText("Old Ferrite data is on this radio's chip and will be erased");
   await expect(left).toContainText("If this radio runs Ferrite and works, stop here");
+  // console#177: a header alone holds nothing to recover: said plainly, and the install goes on
+  await expect(left.locator('[data-k="recovered-none"]')).toContainText("holds no channels, zones, settings or contacts Console can read. Ferrite installs as usual.");
+  await expect(left.getByRole("button", { name: "Save as codeplug…" })).toHaveCount(0);
   const go = w.getByRole("button", { name: "Erase old data and install" });
   await expect(go).toBeDisabled(); // never the default
   await expect(w.locator('[data-k="install-block"]')).toContainText("Tick the box");
@@ -513,6 +516,58 @@ test("install: old Ferrite data on a radio not running Ferrite is erased, once t
   expect(rr.cal_untouched).toBe(true);
   const log = (await page.evaluate(() => (window as any).ferrite.debugLines())).join("\n");
   expect(log).toContain("install: clean start: Ferrite sent");
+});
+
+/** console#177: the old Ferrite data the clean install clears is read from the backup first (Ferrite's own record
+ *  code, CRCs checked; a layout 2 chip through migration): one line of what was found, Save as codeplug (Console's
+ *  usual .ferrite), and after the install the same offer with Put it back on the radio. */
+test("install: old Ferrite data in the backup is recovered, saved as a codeplug and offered back after the install", async ({ page }) => {
+  const flash = chip();
+  readFileSync(new URL("./fixtures/layout2-chip.bin", import.meta.url)).copy(flash, 0x02c000); // layout 2's data, its header first
+  const flashPath = join(dir(), "flash-recover.bin");
+  writeFileSync(flashPath, flash);
+  setMode({ flash: flashPath });
+  await serveRelease(page);
+  await open(page);
+  const w = wizard(page);
+  await backUp(page);
+  await Promise.all([page.waitForEvent("download"), w.getByRole("button", { name: "Save the backup…" }).click()]);
+  await w.getByRole("button", { name: "I have saved it" }).click();
+  const rec = w.locator('[data-k="leftover"] [data-k="recovered"]');
+  await expect(rec.locator('[data-k="recovered-found"]')).toHaveText(
+    "Found in the backup: 1000 channels, 7 zones, the settings and 3 contacts. Console can put it back after the install.",
+  );
+  await expect(rec.locator('[data-k="recovered-notes"]')).toContainText("Zone 5 had no name (deleted on the radio): it's named Zone 5 now.");
+  const [dl] = await Promise.all([page.waitForEvent("download"), rec.getByRole("button", { name: "Save as codeplug…" }).click()]);
+  expect(dl.suggestedFilename()).toMatch(/^radio-recovered-\d{8}-\d{4}\.ferrite$/);
+  const files = await readZip(new Uint8Array(readFileSync(await dl.path())));
+  const m = JSON.parse(new TextDecoder().decode(files.get("manifest.json")!));
+  expect(m.parts).toEqual(["channels", "settings", "contacts"]);
+  const ch = JSON.parse(new TextDecoder().decode(files.get("channels.json")!));
+  expect([ch.channels.length, ch.zones.length]).toEqual([1000, 7]);
+  const ct = JSON.parse(new TextDecoder().decode(files.get("contacts.json")!));
+  expect(ct.contacts.map((c: { call: string }) => c.call)).toEqual(["VA7XYZ-9", "VE7AAA", "VE7ABC"]);
+  const st = JSON.parse(new TextDecoder().decode(files.get("settings.json")!));
+  expect(st.format).toBe("ferrite-console-settings");
+  await expect(rec.locator('[data-k="recovered-note"]')).toContainText("channels (1000) and zones (7), settings, contacts (3)");
+  await w.locator('[data-k="erase-ok"]').check();
+  await w.getByRole("button", { name: "Erase old data and install" }).click();
+  await expect(page.getByRole("region", { name: "Installed" })).toContainText("The radio runs Ferrite v", { timeout: 90_000 });
+  const done = w.locator('[data-k="recovered"]');
+  await expect(done.locator('[data-k="recovered-found"]')).toHaveText("Found in the backup: 1000 channels, 7 zones, the settings and 3 contacts.");
+  await expect(done.getByRole("button", { name: "Save as codeplug…" })).toBeVisible();
+  const back = done.getByRole("button", { name: "Put it back on the radio" });
+  await expect(back).toBeVisible();
+  // Connected as usual after the install: Channels opens with the usual write (a fresh read, the changes, confirm)
+  await expect(back).toBeEnabled({ timeout: 30_000 });
+  await back.click();
+  await expect(w).toHaveCount(0);
+  await expect(page).toHaveURL(/#\/channels$/);
+  await expect(page.getByRole("dialog")).toContainText("Backup kept in Console until it closes", { timeout: 30_000 });
+  await page.getByRole("dialog").getByRole("button", { name: /^Write \d+ changes?$/ }).click();
+  await expect(page.getByRole("dialog")).toContainText("Read back: the radio holds the table.", { timeout: 60_000 });
+  const log = (await page.evaluate(() => (window as any).ferrite.debugLines())).join("\n");
+  expect(log).toContain("backup: old Ferrite data: layout 2, 1000 channels, 7 zones, settings yes, 3 contacts");
 });
 
 /** BACKUP-2.3 (Alex, Dec 6): Start fresh on a radio that answers as Ferrite: behind a barrier (a codeplug offered

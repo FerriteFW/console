@@ -565,7 +565,7 @@ pub fn erased_crc(len: usize) -> u32 {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use ferrite_app::chan::{Channel, ChannelStore, NO_ZONE};
     use ferrite_app::data::{AprsCfg, Contact, Data, Event, NoData, Op, Pos, Src, Station, Sym, Waypoint, WpSrc, ZoneCfg};
@@ -627,8 +627,8 @@ mod tests {
         }
     }
 
-    struct Built {
-        copy: Copy,
+    pub(crate) struct Built {
+        pub(crate) copy: Copy,
         /// The channels as they should read after it (the scratch edit in).
         chans: Vec<Channel>,
         settings: Settings,
@@ -638,7 +638,7 @@ mod tests {
     /// A layout 2 chip as a radio leaves it: settings, APRS settings, waypoints and contacts as a real store wrote
     /// them; 1,000 channels (a zone of 300, some in no zone); zones; trims and the SSB patch; heard and message
     /// rings that have wrapped; events; and a rewrite of channel sector 0 left pending in the scratch ring.
-    fn build() -> Built {
+    pub(crate) fn build() -> Built {
         // The parts a store writes itself, written by one (on layout 3's map) and moved to layout 2's places.
         let src = Store::mount(SimFlash::new(), NoData);
         let set = Box::leak(Box::new(Settings::DEFAULT));

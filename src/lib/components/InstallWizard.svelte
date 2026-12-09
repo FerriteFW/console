@@ -11,6 +11,9 @@
   import { saveLine } from "../download";
   import { signatureText } from "../signature";
   import { bridgeEnabled } from "../transport/bridge";
+  import { loadParts } from "../codeplug.svelte";
+  import { channels } from "../channels.svelte";
+  import { settings } from "../settings.svelte";
 
   let { onclose, home = "#/live" }: { onclose: () => void; home?: string } = $props();
   const bridge = bridgeEnabled();
@@ -54,6 +57,38 @@
     if (!t) return;
     await radio.handBack(t).catch(() => {});
     toUpdate();
+  }
+
+  /** console#177: what the backup's old Ferrite data holds, in one line. */
+  const found = $derived.by(() => {
+    const r = I.recovered;
+    if (!r) return "";
+    const n = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`;
+    const bits = [
+      r.channels ? n(r.channels, "channel", "channels") : "",
+      r.zones ? n(r.zones, "zone", "zones") : "",
+      r.settings ? "the settings" : "",
+      r.contacts ? n(r.contacts, "contact", "contacts") : "",
+    ].filter(Boolean);
+    return bits.length ? `Found in the backup: ${bits.length > 1 ? `${bits.slice(0, -1).join(", ")} and ${bits.at(-1)}` : bits[0]}.` : "";
+  });
+  let putBackNote = $state("");
+
+  /** console#177: the recovered data into Channels, Settings and Contacts as unwritten changes (as Open… loads a
+   *  codeplug), then the Channels write: the usual fresh read, the changes shown, then confirm. */
+  async function putBack() {
+    const r = I.recovered;
+    if (!r || radio.phase !== "connected") return;
+    putBackNote = await loadParts(r.parts, "the old data in the Install backup");
+    if (putBackNote) return;
+    onclose();
+    if (r.parts.channels) {
+      location.hash = "#/channels";
+      await channels.startWrite();
+    } else if (r.parts.settings) {
+      location.hash = "#/settings";
+      await settings.startWrite();
+    } else location.hash = "#/aprs-contacts";
   }
 
   async function checkSaved(e: Event) {
@@ -102,6 +137,31 @@
     {/if}
     <p class="warn">Keep the cable in and the radio on until this says done.</p>
   </div>
+{/snippet}
+
+<!-- console#177: the old data the clean install clears, read from the backup: one line, then Save as codeplug, and
+     once installed, Put it back on the radio (each page's usual write). -->
+{#snippet recovered(done: boolean)}
+  {#if I.recovered}
+    <div class="recovered" role="group" aria-label="Recovered from the backup" data-k="recovered">
+      {#if found}
+        <p data-k="recovered-found">{found}{done ? "" : " Console can put it back after the install."}</p>
+        {#if I.recovered.notes.length}<p class="sub" data-k="recovered-notes">{I.recovered.notes.join(" ")}</p>{/if}
+        <div class="row">
+          <button class="btn" onclick={() => I.saveRecovered()}>Save as codeplug…</button>
+          {#if done}
+            <button class="btn primary" disabled={radio.phase !== "connected"} onclick={putBack}>Put it back on the radio</button>
+          {/if}
+        </div>
+        {#if done && radio.phase !== "connected"}<p class="sub">Finish the setup on the radio and connect to it (top bar), then put it back.</p>{/if}
+        {#if done && radio.phase === "connected"}<p class="sub">Channels opens with the changes to write; the settings and contacts wait on their pages.</p>{/if}
+        {#if I.recoveredNote}<p class="sub" data-k="recovered-note" aria-live="polite">{I.recoveredNote}</p>{/if}
+        {#if putBackNote}<p class="warn">{putBackNote}</p>{/if}
+      {:else if !done}
+        <p class="sub" data-k="recovered-none">{I.recovered.why} Ferrite installs as usual.</p>
+      {/if}
+    </div>
+  {/if}
 {/snippet}
 
 {#snippet err(at: string)}
@@ -257,10 +317,11 @@
             {#if I.startFresh}
             <p><strong>Start fresh: everything on the radio will be erased.</strong> Every channel, zone, setting, contact and message goes; Ferrite then starts as on a new radio. Its SSB patch stays. The backup you just saved still holds what was there. Erasing takes about half a minute more.</p>
             {:else}
-            <p><strong>Old Ferrite data is on this radio's chip and will be erased.</strong> It is from an earlier Ferrite install, and other firmware may have written over it since, so it can't be trusted: Ferrite starts fresh. Your channels from then aren't kept: load a saved codeplug in Console afterwards. The backup you just saved still holds the old data. Erasing takes about half a minute more.</p>
+            <p><strong>Old Ferrite data is on this radio's chip and will be erased.</strong> It is from an earlier Ferrite install, and other firmware may have written over it since, so it can't be trusted as it stands: Ferrite starts fresh. The backup you just saved still holds the old data. Erasing takes about half a minute more.</p>
             <p>If this radio runs Ferrite and works, stop here: start it normally and use Update.</p>
             <p class="sub">This backup can't take the radio back to stock. Keep the backup from before Ferrite for that.</p>
             {/if}
+            {@render recovered(false)}
             <label class="tick"><input type="checkbox" bind:checked={I.eraseOk} data-k="erase-ok" /> Erase the old Ferrite data and install</label>
           </div>
         {/if}
@@ -315,6 +376,7 @@
         <p>{I.installed ? `The radio runs Ferrite ${I.installed}.` : "The radio restarts into Ferrite. Finish the setup on the radio."}</p>
         {#if radio.phase === "connected"}<p class="sub">Console is connected to it as usual.</p>{/if}
       </div>
+      {#if I.recovered && found}{@render recovered(true)}{/if}
       <ul class="notes">
         <li>Finish the first-run setup on the radio.</li>
         <li>Keep your backup file safe. It's the way back (Firmware › Back to stock).</li>
@@ -442,6 +504,12 @@
     padding: 10px 12px;
     border: 1px solid var(--red);
     border-radius: 8px;
+  }
+  .recovered {
+    margin: 8px 0;
+  }
+  .recovered p {
+    margin: 0 0 6px;
   }
   .note {
     padding: 12px 14px;
