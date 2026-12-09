@@ -706,6 +706,8 @@ export type RadioNow = {
   battery_pct: number;
   battery_mv: number;
   battery_low: boolean;
+  /** LINK-67.2: what holds slot C when it isn't APRS mode or Tracker; "" for APRS (and older firmware). */
+  c_held: "" | "Pager" | "KISS";
   gps: "off" | "searching" | "fix";
   sats: number;
   pos: [number, number] | null;

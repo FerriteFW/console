@@ -16,6 +16,9 @@ pub struct RadioState {
     pub battery_pct: u8,
     pub battery_mv: u16,
     pub battery_low: bool,
+    /// What holds slot C when it isn't APRS mode or Tracker (LINK-67.2): "Pager", "KISS", or "" (APRS, or older
+    /// firmware, which sends neither).
+    pub c_held: &'static str,
     /// "off", "searching", "fix".
     pub gps: &'static str,
     pub sats: u8,
@@ -110,6 +113,13 @@ pub fn parse(rec: &[u8]) -> Option<RadioState> {
         dry_tx: r[2] & m::DRY != 0,
         locked: r[2] & m::LOCKED != 0,
         battery_low: r[2] & m::BATTERY_LOW != 0,
+        c_held: if r[2] & m::C_PAGER != 0 {
+            "Pager"
+        } else if r[2] & m::C_KISS != 0 {
+            "KISS"
+        } else {
+            ""
+        },
         battery_pct: r[3],
         battery_mv: u16_at(r, 4),
         gps: ["off", "searching", "fix"].get(r[6] as usize).copied().unwrap_or("off"),
@@ -210,6 +220,17 @@ mod tests {
         for (m, name) in [(0, "FM"), (1, "NFM"), (2, "AM"), (6, "WFM"), (7, "NAM"), (3, "")] {
             rec[m::RADIO_LEN + 9] = m;
             assert_eq!(parse(&rec).unwrap().slots[0].mode, name);
+        }
+    }
+
+    /// LINK-67.2: the radio's flags say what holds slot C (Pager or KISS); neither reads as "" (APRS, or older firmware).
+    #[test]
+    fn what_holds_c() {
+        let mut rs = RadioSide::new();
+        let (_, mut rec) = rs.ask(msg::STATE, &[]);
+        for (bits, held) in [(0, ""), (m::C_PAGER, "Pager"), (m::C_KISS, "KISS")] {
+            rec[2] = (rec[2] & !(m::C_PAGER | m::C_KISS)) | bits;
+            assert_eq!(parse(&rec).unwrap().c_held, held);
         }
     }
 
