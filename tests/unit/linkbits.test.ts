@@ -2,7 +2,7 @@
 // the BT module's `!!!!` (issue #95, item 3).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { STREAM_RETRY_SKIP, UnlockStrip, WRITE_FAILED, answerTimer, dataAgain, streamFate } from "../../src/lib/linkbits.ts";
+import { STREAM_RETRY_SKIP, UnlockStrip, WRITE_FAILED, answerTimer, dataAgain, streamFate, streamSkip } from "../../src/lib/linkbits.ts";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -50,6 +50,32 @@ test("streamFate: next, a gap ahead, and a late frame of the stream before", () 
   const old2 = 230;
   const retry2 = (old2 + 2 + STREAM_RETRY_SKIP + 1) % 256;
   for (let j = 0; j < 30; j++) assert.equal(streamFate((old2 + j) % 256, retry2, 0), "stray");
+});
+
+// console#191: a full channel set's READ_MANY streams about 620 frames (3,000 channels; ferrite's own session in
+// core/src/radioside.rs); every frame from the 129th on was a "stray", so the read stopped there and asked again.
+test("streamFate: a stream longer than 128 frames, its seqs wrapping, is whole", () => {
+  for (const start of [0, 10, 200, 255]) {
+    for (let have = 0; have < 800; have++) {
+      assert.equal(streamFate((start + have) % 256, start, have), "next", `start ${start}, frame ${have}`);
+      assert.equal(streamFate((start + have + 1) % 256, start, have), "gap", `start ${start}, frame ${have} lost`);
+    }
+  }
+});
+
+test("streamSkip: a retry after a long stream's gap starts past its late frames", () => {
+  // a stream from seq 10 broke after 300 frames; the radio's late frames go on from there (the request ending it)
+  const old = 10;
+  const have = 300;
+  const retry = (old + streamSkip(have, true) + 1 + 1) % 256; // past the skip, the resync's HELLO, then the request
+  for (let k = 0; k < 30; k++) {
+    const late = (old + have + k) % 256;
+    assert.equal(streamFate(late, retry, 0), "stray", `late frame ${k}`);
+    assert.equal(streamFate(late, retry, 5), "stray", `late frame ${k} mid-stream`);
+  }
+  assert.equal(streamSkip(2, true), 2 + STREAM_RETRY_SKIP);
+  assert.equal(streamSkip(620, false), (620 + 1) % 256, "a whole stream: past its last frame");
+  assert.equal(streamSkip(0, false), 2);
 });
 
 const b = (s: string) => new TextEncoder().encode(s);
