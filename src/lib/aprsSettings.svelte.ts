@@ -5,7 +5,7 @@
 // them. As Radio Settings: a fresh read kept in memory as the backup first (LINK-21.2), then the diff (with ferrite's dry run), the
 // write on confirm (the record's session, then the `set` lines), then a read back. Every value, choice and check is
 // the core's (ferrite's own App and link session).
-import { aprsBackup, aprsMerge, aprsPlan, aprsRecordLen, aprsRestore, aprsSet, aprsView, P, type AprsView, type Extras, type Merged } from "./core";
+import { aprsBackup, aprsLengthOk, aprsMerge, aprsPlan, aprsRecordLen, aprsRestore, aprsSet, aprsView, P, type AprsView, type Extras, type Merged } from "./core";
 import { lengthNote } from "./recordLength";
 import { backupFailed } from "./backupError";
 import { RadioError, WriteError } from "./link";
@@ -41,12 +41,12 @@ class AprsSettings {
   }
 
   get lengthOk() {
-    return !this.base || this.base.length === aprsRecordLen();
+    return !this.base || aprsLengthOk(this.base.length);
   }
 
   /** LINK-21: why Write is off when the lengths differ; "" when they match. */
   get lengthNote() {
-    return this.base ? lengthNote(this.base.length, aprsRecordLen()) : "";
+    return this.base && !aprsLengthOk(this.base.length) ? lengthNote(this.base.length, aprsRecordLen()) : "";
   }
 
   private show(record: Uint8Array, extras: Extras) {

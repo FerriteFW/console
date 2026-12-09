@@ -782,6 +782,8 @@ export const aprsMerge = (
 export const aprsPlan = (settings: Uint8Array, base: Uint8Array, baseEx: Extras, want: Uint8Array, wantEx: Extras): SettingsPlan =>
   JSON.parse(wasm.aprs_plan(settings, base, js(baseEx), want, js(wantEx)));
 export const aprsRecordLen = () => wasm.aprs_record_len();
+/** A record length Console writes: its own, or an older radio's (before smart beacons and 70 cm, 0.9.11). */
+export const aprsLengthOk = (len: number) => wasm.aprs_length_ok(len);
 export const aprsBackup = (settings: Uint8Array, record: Uint8Array, extras: Extras, saved: string, radio: Record<string, string>) =>
   wasm.aprs_backup(settings, record, js(extras), saved, js(radio));
 export const aprsRestore = (text: string): Restored => JSON.parse(wasm.aprs_restore(text));
