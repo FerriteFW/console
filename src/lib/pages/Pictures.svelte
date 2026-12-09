@@ -1,10 +1,10 @@
 <script lang="ts">
-  // SSTV pictures (ferrite manual chapter 27a, SSTV-4): a picture to send, picked here, cropped to 320 x 256 and
-  // written to the radio over the cable; the three newest received, read from the radio (either link) and saved as PNG.
-  import { canWrite, pictures, type Slot } from "../pictures.svelte";
+  // SSTV pictures (ferrite manual chapter 27a, SSTV-4): two pictures to send, each picked here, cropped to 320 x 256
+  // and written to the radio over the cable; the received ones, read from the radio (either link) and saved as PNG.
+  import { canWrite, canWriteSlot, pictures, type Slot } from "../pictures.svelte";
   import { radio } from "../radio.svelte";
   import { saveBlob } from "../codeplug.svelte";
-  import { complete, coverRect, fromRgb565, H, modeName, nameOf, PICTURES_FROM, RECEIVED_SLOTS, RECEIVING, SEND_SLOTS, toRgb565, W } from "../sstv";
+  import { complete, coverRect, fromRgb565, H, KIND_RECEIVED, KIND_SEND, modeName, nameOf, PICTURES_FROM, RECEIVING, SEND_SLOTS, toRgb565, TWO_SEND_FROM, W } from "../sstv";
 
   const connected = $derived(radio.phase === "connected");
   const cable = $derived(radio.kind === "cable");
@@ -12,11 +12,12 @@
   const writable = $derived(!connected || canWrite());
   const busy = $derived(!!pictures.busy || !!radio.busy);
   const slot = (k: number) => pictures.slots?.[k] ?? null;
+  // by the header's kind: a Ferrite before 0.9.12 receives into slot 1 too (decision 558)
   const received = $derived(
-    (pictures.slots ?? []).filter((s) => RECEIVED_SLOTS.includes(s.k) && s.header).sort((a, b) => b.header!.seq - a.header!.seq),
+    (pictures.slots ?? []).filter((s) => s.header?.kind === KIND_RECEIVED).sort((a, b) => b.header!.seq - a.header!.seq),
   );
 
-  // a picture picked for slot 0, not written yet: its pixels as the radio will hold them
+  // a picture picked for a slot to send, not written yet: its pixels as the radio will hold them
   let picked = $state<Record<number, { px: Uint8Array; name: string } | undefined>>({});
   let pickError = $state("");
 
@@ -101,7 +102,7 @@
   <section aria-label="Pictures to send">
     <h3>To send</h3>
     <p class="sub small">
-      The picture the radio can send (MENU 0 3 7), besides its test card. A picture is cropped to fill 320 x 256. Writing goes over the cable only.
+      Two pictures the radio can send (MENU 0 3 7, ◀▶ to the one to send), besides its test card. Pick a picture for either. A picture is cropped to fill 320 x 256. Writing goes over the cable only.
     </p>
     {#if !writable}<div class="pg-banner warn" data-k="needs-version">Writing pictures needs Ferrite {PICTURES_FROM} or newer.</div>{/if}
     <div class="grid">
@@ -109,19 +110,20 @@
         {@const s = slot(k)}
         {@const p = picked[k]}
         <div class="pic" data-slot={k}>
+          <div class="cap sub">To send {k + 1}</div>
           {#if p}
             <canvas use:paint={{ px: p.px, rows: H }} aria-label="Picked picture"></canvas>
             <div class="cap"><b>{nameOf(p.name) || "Picture"}</b> <span class="tag amber">not written</span></div>
-          {:else if s?.header && s.px}
+          {:else if s?.header?.kind === KIND_SEND && s.px}
             <canvas use:paint={{ px: s.px, rows: s.rows }} aria-label="Picture on the radio"></canvas>
             <div class="cap"><b>{s.header.name || "Picture"}</b> <span class="sub">{date(s.header.time)}</span></div>
           {:else}
             <div class="empty">{pictures.slots ? "Empty" : "Not read yet"}</div>
-            <div class="cap sub">Picture {k + 1}</div>
           {/if}
-          {#if writable}<div class="acts">
+          {#if writable && connected && !canWriteSlot(k)}<p class="sub small" data-k="needs-version-slot">Needs Ferrite {TWO_SEND_FROM} or newer.</p>
+          {:else if writable}<div class="acts">
             <label class="btn" class:disabled={busy}
-              >Pick a picture…<input type="file" accept="image/png,image/jpeg" hidden disabled={busy} aria-label={`Picture ${k + 1}`} onchange={(e) => pick(k, e)} /></label
+              >Pick a picture…<input type="file" accept="image/png,image/jpeg" hidden disabled={busy} aria-label={`Picture to send ${k + 1}`} onchange={(e) => pick(k, e)} /></label
             >
             {#if p}
               <button
@@ -156,7 +158,7 @@
         {/each}
       </div>
     {:else}
-      <p class="sub">{pictures.slots ? "No pictures received yet." : "Read from radio shows the pictures it received (the newest four)."}</p>
+      <p class="sub">{pictures.slots ? "No pictures received yet." : "Read from radio shows the newest picture it received."}</p>
     {/if}
   </section>
 </div>

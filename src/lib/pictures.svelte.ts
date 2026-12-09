@@ -1,12 +1,12 @@
 // SSTV pictures (ferrite manual chapter 27a, SSTV-4): the radio's four picture slots read raw (`DATA_READ`, LINK-59,
-// either link) and a picture to send written into slot 0 (`DATA_WRITE`, LINK-60: the cable only), each checked
+// either link) and a picture to send written into slot 0 or 1 (`DATA_WRITE`, LINK-60: the cable only), each checked
 // by its CRC. The slots' format and the write's order: sstv.ts.
 import { P } from "./core";
 import type { Link } from "./link";
 import { radio } from "./radio.svelte";
 import { atLeast } from "./version";
 import { crc32 } from "./zip";
-import { decodeHeader, H, HEADER_LEN, pixelsAddr, RECEIVING, ROW, SLOTS, slotAddr, writePlan, sendHeader, PICTURES_FROM, type Header } from "./sstv";
+import { decodeHeader, decodeSlotHeader, H, HEADER_LEN, pixelsAddr, RECEIVING, ROW, SLOTS, slotAddr, writePlan, sendHeader, PICTURES_FROM, TWO_SEND_FROM, type Header } from "./sstv";
 
 export type Slot = { k: number; header: Header | null; px: Uint8Array | null; rows: number };
 
@@ -15,6 +15,9 @@ const rowsOf = (h: Header) => (h.lines === RECEIVING ? H : Math.min(h.lines, H))
 
 /** Whether the connected radio's firmware takes picture writes (an older one would start an update: LINK-61). */
 export const canWrite = () => atLeast(radio.hello?.firmware ?? "", PICTURES_FROM);
+
+/** Whether the connected radio takes a picture to send in slot `k`: slot 1 from 0.9.12 (decision 558). */
+export const canWriteSlot = (k: number) => canWrite() && (k === 0 || atLeast(radio.hello?.firmware ?? "", TWO_SEND_FROM));
 
 class Pictures {
   slots = $state.raw<Slot[] | null>(null);
@@ -39,7 +42,8 @@ class Pictures {
       const heads: { k: number; raw: Uint8Array; header: Header | null }[] = [];
       for (let k = 0; k < SLOTS; k++) {
         const raw = await link.dataRead(slotAddr(k), HEADER_LEN);
-        heads.push({ k, raw, header: decodeHeader(raw) });
+        // a received picture left in slot 1 by an older Ferrite reads as empty, as the radio reads it
+        heads.push({ k, raw, header: atLeast(radio.hello?.firmware ?? "", TWO_SEND_FROM) ? decodeSlotHeader(k, raw) : decodeHeader(raw) });
       }
       this.total = heads.reduce((n, s) => n + (s.header ? rowsOf(s.header) * ROW : 0), 0);
       this.done = 0;
@@ -98,6 +102,10 @@ class Pictures {
     this.error = this.notice = "";
     if (!canWrite()) {
       this.error = `Writing pictures needs Ferrite ${PICTURES_FROM} or newer.`;
+      return;
+    }
+    if (!canWriteSlot(k)) {
+      this.error = `A second picture to send needs Ferrite ${TWO_SEND_FROM} or newer.`;
       return;
     }
     if (radio.kind !== "cable") {
