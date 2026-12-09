@@ -41,8 +41,10 @@
     if (x.broadcast) return [x.name, `${(x.hz / 1e6).toFixed(1)} MHz`].filter(Boolean).join(" · ");
     return x.name ? `${x.name} · ${hzText(x.hz)}` : hzText(x.hz);
   }
+  // LINK-67.2: slot C held by Pager or KISS says so, not APRS (older firmware sends neither)
+  const held = () => now?.c_held || "APRS";
   function nowDetail(x: SlotNow): string {
-    if (x.aprs) return "APRS";
+    if (x.aprs) return held();
     if (x.broadcast) return "Broadcast";
     return [x.on_channel ? `Ch ${x.channel}` : "VFO", x.mode, x.power].filter(Boolean).join(" · ");
   }
@@ -53,7 +55,7 @@
     if (x.open) return { text: x.dbm !== null ? `RX ${x.dbm} dBm` : "RX", tone: "rx" };
     if (x.broadcast) return { text: x.muted ? "muted" : "WFM", tone: x.muted ? "warn" : "" };
     if (x.muted) return { text: "muted", tone: "warn" };
-    return { text: x.aprs ? "APRS" : "idle", tone: "" };
+    return { text: x.aprs ? held() : "idle", tone: "" };
   }
   // LINK-68: a channel typed per slot
   let chanText = $state<Record<string, string>>({});
