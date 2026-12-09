@@ -145,3 +145,28 @@ test("in the record since decision 347: telemetry, Mic-E and the comment, writte
   expect([await value("0 5 6 4"), await value("0 5 5 7"), await value("0 5 5 3")]).toEqual([was.tel, was.mice, was.comment]);
   await shot(page, info, "aprs-settings-06-term-restored");
 });
+
+test("smart beacon (APRS-24.2) and 70 cm (APRS-15.4): presets, the seven values, 432.500 MHz", async ({}, info) => {
+  await page.getByRole("button", { name: "Read from radio" }).click();
+  await expect(page.getByRole("button", { name: "Read from radio" })).toBeEnabled({ timeout: long() });
+  const preset = page.getByLabel("0 5 6 6 Smart beacon", { exact: true });
+  await expect(preset.locator("option")).toHaveText(["Walking", "Cycling", "Driving", "Custom"]);
+  for (const name of ["Slow speed", "Slow rate", "Fast speed", "Fast rate", "Turn angle", "Turn slope", "Turn time"])
+    await expect(page.getByRole("group", { name: `0 5 6 6 ${name}`, exact: true })).toBeVisible();
+  await preset.selectOption("Driving");
+  await expect.poll(() => value("sb.fast_speed")).toMatch(/^(100 km\/h|62 mph|54 kn)$/);
+  await expect.poll(() => value("sb.slope")).toBe("410");
+  // a value changed: Custom, from Driving's values
+  await page.getByRole("button", { name: "0 5 6 6 Turn time up" }).click();
+  await expect.poll(() => value("0 5 6 6")).toBe("Custom");
+  expect(await value("sb.time")).toBe("20 s");
+  await expect(page.locator('[data-id="sb.time"]')).toHaveClass(/changed/);
+  // 70 cm on 0 5 4
+  await page.getByLabel(FREQ, { exact: true }).fill("432.500");
+  await page.getByLabel(FREQ, { exact: true }).press("Enter");
+  await expect.poll(() => value("0 5 4")).toContain("432.5");
+  await expect(page.locator('[data-id="0 5 4"] .err')).toHaveCount(0);
+  await shot(page, info, "aprs-settings-07-smart-beacon");
+  await page.getByRole("button", { name: "Undo edits" }).click();
+  await expect.poll(() => value("0 5 6 6")).not.toBe("Custom");
+});

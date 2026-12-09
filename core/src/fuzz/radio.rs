@@ -120,7 +120,7 @@ fn aprs_records_from_the_radio() {
             let settings_rec = if rng.chance(30) { record_near(&mut rng, &srec) } else { srec.clone() };
             guard("aprs_records_from_the_radio", seed, &(&rec, &settings_rec), || {
                 let v = aprs_settings::view(&settings_rec, &rec, &ex);
-                let known = rec.len() == aprs_settings::RECORD_LEN;
+                let known = aprs_settings::length_ok(rec.len());
                 if !known {
                     assert!(!v.notes.is_empty(), "another length without a note");
                 }

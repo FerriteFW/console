@@ -1473,6 +1473,12 @@ pub fn aprs_record_len() -> u32 {
     aprs_settings::RECORD_LEN as u32
 }
 
+/// A record length this Console writes: its own, or an older radio's from before smart beacons and 70 cm.
+#[wasm_bindgen]
+pub fn aprs_length_ok(len: u32) -> bool {
+    aprs_settings::length_ok(len as usize)
+}
+
 #[wasm_bindgen]
 pub fn aprs_backup(settings: &[u8], record: &[u8], ex: &str, saved: &str, radio: &str) -> Result<String, JsError> {
     let r = from_json(radio, "radio")?;
