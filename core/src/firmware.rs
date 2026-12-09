@@ -176,13 +176,18 @@ fn find(hay: &[u8], needle: &[u8]) -> bool {
 }
 
 /// The version the image carries ("v0.1.0", ferrite-core's `VERSION`): the one `vN.N.N` in it. Its strings sit back
-/// to back with no separator ("...Matchesv0.1.0No answer..."), so only what follows is checked: text, a NUL or the
-/// end. None when there is none, or more than one different.
+/// to back with no separator ("...Matchesv0.1.0No answer..."), so what comes before and after is checked: text, a
+/// NUL or the image's edge. None when there is none, or more than one different.
 pub fn version(img: &[u8]) -> Option<String> {
     let digits = |from: usize| img[from..].iter().take_while(|b| b.is_ascii_digit()).count();
     let mut found: Option<String> = None;
     for i in 0..img.len() {
         if img[i] != b'v' {
+            continue;
+        }
+        // Strings sit back to back, so text or a NUL comes before the version too; code read as "v0.99.11" by
+        // chance has a code byte there (main, Dec 9, 2026: "\xbfv0.99.11\0")
+        if i > 0 && !(img[i - 1] == 0 || (0x20..0x7f).contains(&img[i - 1])) {
             continue;
         }
         let mut at = i + 1;
@@ -538,6 +543,8 @@ mod tests {
         // a 0.9.11 build's code read "APZFv0.99.10\x01 \xc5" by chance: not a version
         assert_eq!(version(b"MENU 0 9 9v0.9.10No answer\xbfAPZFv0.99.10\x01 \xc5\xf8"), Some("v0.9.10".into()));
         assert_eq!(version(b"\0v1.2.3\0"), Some("v1.2.3".into()));
+        // a Dec 9, 2026 main build's code read "\xbfv0.99.11\0" by chance: a code byte before it, not a version
+        assert_eq!(version(b"MENU 0 9 9v0.9.11No ans\x12\xe0\x00\xbfv0.99.11\x00*u"), Some("v0.9.11".into()));
     }
 
     #[test]
