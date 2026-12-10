@@ -895,7 +895,7 @@ pub fn ferrite_update(btf: &[u8], patch: Option<&[u8]>) -> Result<(Update, Optio
     let Some(patch) = patch else { return Ok((Update::raw(btf.to_vec()), None)) };
     let img = unpack(btf).map_err(|e| vec![e])?.0;
     let (img, at) = ssb_bundle(&img, patch);
-    if img.len() > APP_MAX {
+    if img.len() > firmware::FERRITE_MAX {
         return Err(vec!["the image and the SSB patch together don't fit below the stock marker sector".into()]);
     }
     Ok((Update::raw(pack(&img)), Some(APP_BASE + at as u32)))
@@ -1411,6 +1411,19 @@ mod tests {
         assert!(ssb_extract(&pack(&image(50_000, b"x")), true).is_none(), "no patch in it");
     }
 
+    /// ferrite#523: the image with the SSB patch bundled must still end below stock's marker sector (948 KB).
+    #[test]
+    fn ssb_bundle_stops_at_948_kb() {
+        let patch = [0x15u8; 8 * 600];
+        let fits = (firmware::FERRITE_MAX - ferrite_core::ssb::HEADER - patch.len()) / 1024 * 1024;
+        let (u, _) = ferrite_update(&pack(&image(fits, FERRITE_MARK)), Some(&patch)).unwrap();
+        assert!(unpack(u.data()).unwrap().0.len() <= firmware::FERRITE_MAX);
+        let Err(over) = ferrite_update(&pack(&image(fits + 1024, FERRITE_MARK)), Some(&patch)) else {
+            panic!("an SSB bundle past 948 KB was taken")
+        };
+        assert!(over[0].contains("stock marker sector"), "{over:?}");
+    }
+
     /// A fake stock code window (random bytes, which never hold a 500-record run) with a synthetic patch-record run
     /// (no Radtel bytes) at `at`, or none; and the patch.
     fn fake_mcu(at: Option<usize>, seed: u64) -> (Vec<u8>, Vec<u8>) {
@@ -1550,7 +1563,7 @@ mod tests {
         if let Ok(b) = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../ferrite/target/ferrite-tx.btf")) {
             assert!(!check_reader(&b).problems.is_empty());
             let (u, at) = ferrite_update(&b, Some(&[0x15; 8 * 600])).unwrap();
-            assert!(at.is_some() && unpack(u.data()).unwrap().0.len() <= APP_MAX);
+            assert!(at.is_some() && unpack(u.data()).unwrap().0.len() <= firmware::FERRITE_MAX);
         }
     }
 

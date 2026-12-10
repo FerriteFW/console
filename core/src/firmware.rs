@@ -2,8 +2,8 @@
 //! `tools/flash.py` (see `analysis/bootloader.md`).
 //!
 //! - [`check_file`] unpacks a `.btf`, runs `check_image` and says what the image is (`describe`), plus whether it is
-//!   a Ferrite image (the "Ferrite terminal" mark). Console flashes Ferrite images up to the chip's end
-//!   (`APP_MAX`, 1,012 KB: ferrite decision 338).
+//!   a Ferrite image (the "Ferrite terminal" mark). Console flashes Ferrite images up to 948 KB (`FERRITE_MAX`,
+//!   below stock's marker sector at 0x080F0000: ferrite#523; decision 338's 1,012 KB no longer holds).
 //! - [`Update`] holds a checked file and gives the frames to send, in order: hello, model, count, every 1 KB block,
 //!   end. Nothing else: the bootloader only ever receives the image's own blocks, which it writes from 0x08003000
 //!   up. No frame here can reach calibration, the SPI flash's update area or the option bytes.
@@ -14,9 +14,13 @@ use serde::Serialize;
 pub const APP_BASE: u32 = 0x0800_3000;
 /// The bootloader's own limit: image offsets below 0xFD000, to 0x080FFFFF.
 pub const BOOT_MAX: usize = 0xFD000;
-/// Ours: the same, to the chip's end (ferrite decision 338; 948 KB before, below stock's marker sector at
-/// 0x080F0000, which the backup now records and the way back puts back: [`crate::install::stock_restore_image`]).
+/// Any image: the same, to the chip's end (ferrite decision 338; btf.py's `APP_MAX`). A Ferrite image stops sooner:
+/// [`FERRITE_MAX`].
 pub const APP_MAX: usize = 1012 * 1024;
+/// A Ferrite image's limit (btf.py's `FERRITE_MAX`, ferrite#523, Dec 9, 2026): below stock's marker sector at
+/// 0x080F0000 (image offset 0xED000), 948 KB. A 960 KB image boot-looped on a radio while 944.7 KB ran; Ferrite's
+/// `memory.x` links to the same limit.
+pub const FERRITE_MAX: usize = 0xED000;
 pub const MODEL_OFF: usize = 0x3E0;
 /// 12 bytes; the bootloader compares exactly these.
 pub const MODEL_TAG: &[u8; 12] = b"RT-950      ";
@@ -250,6 +254,7 @@ pub fn check_file(btf: &[u8]) -> Checked {
         Err(e) => (Vec::new(), vec![e]),
     };
     let ferrite = find(&img, FERRITE_MARK);
+    problems.extend(ferrite_size_errors(&img));
     if !img.is_empty() && !ferrite {
         problems.push(
             "not a Ferrite image (no \"Ferrite terminal\" in it): Console only updates Ferrite; stock goes back with tools/flash.py"
@@ -266,6 +271,20 @@ pub fn check_file(btf: &[u8]) -> Checked {
         describe: if img.is_empty() { String::new() } else { describe(&img) },
         problems,
     }
+}
+
+/// A Ferrite image past 948 KB ([`FERRITE_MAX`]): one line saying so, else nothing (btf.py's `ferrite_size_errors`).
+/// Other images (stock, the reader, the restorer) keep their own limits.
+pub fn ferrite_size_errors(img: &[u8]) -> Vec<String> {
+    if !find(img, FERRITE_MARK) || img.len() <= FERRITE_MAX {
+        return Vec::new();
+    }
+    vec![format!(
+        "Ferrite image is {} bytes ({:.1} KB); the limit is 948 KB ({FERRITE_MAX} bytes, below 0x080F0000): a 960 KB \
+         image boot-looped on the radio (ferrite#523)",
+        img.len(),
+        img.len() as f64 / 1024.0
+    )]
 }
 
 /// CRC-16/XMODEM: poly 0x1021, init 0.
@@ -506,7 +525,7 @@ mod tests {
         bad[MODEL_OFF_BOOT] = b'X';
         assert!(check_image(&bad, APP_MAX)[0].contains("Firmware Error"));
         assert!(check_image(&image(APP_MAX + 1), APP_MAX)[0].contains("end of MCU flash"));
-        assert!(check_image(&image(APP_MAX), APP_MAX).is_empty(), "1,012 KB is taken (decision 338)");
+        assert!(check_image(&image(APP_MAX), APP_MAX).is_empty(), "any image: 1,012 KB to the chip's end (Ferrite's own: FERRITE_MAX)");
     }
 
     #[test]
@@ -530,6 +549,27 @@ mod tests {
         assert!(check_file(b"hello").problems[0].contains("too short"));
         assert!(!check_file(&[0xFFu8; 4096]).problems.is_empty());
         assert!(Update::new(&[0xFFu8; 4096]).is_err());
+    }
+
+    /// ferrite#523: a Ferrite image stops at 948 KB (0xED000, below stock's marker sector); one byte more is refused,
+    /// as btf.py's `ferrite_size_errors` refuses it. Stock keeps its own limit (refused here only as not Ferrite).
+    #[test]
+    fn ferrite_image_stops_at_948_kb() {
+        assert_eq!(FERRITE_MAX, 948 * 1024);
+        assert_eq!(APP_BASE as usize + FERRITE_MAX, 0x080F_0000);
+        let c = check_file(&pack(&image(FERRITE_MAX)));
+        assert!(c.problems.is_empty(), "exactly 948 KB is taken: {:?}", c.problems);
+        assert_eq!(c.image_len, FERRITE_MAX);
+        let c = check_file(&pack(&image(FERRITE_MAX + 1)));
+        assert_eq!(c.problems.len(), 1, "{:?}", c.problems);
+        assert!(c.problems[0].contains("the limit is 948 KB"), "{:?}", c.problems);
+        assert!(Update::new(&pack(&image(FERRITE_MAX + 1))).is_err());
+        assert!(!check_file(&pack(&image(APP_MAX))).problems.is_empty(), "decision 338's 1,012 KB no longer holds");
+
+        let mut stock = image(FERRITE_MAX + BLOCK);
+        stock[0x900] = b'X';
+        assert!(ferrite_size_errors(&stock).is_empty(), "stock images keep their own limit");
+        assert!(check_image(&stock, APP_MAX).is_empty());
     }
 
     #[test]
