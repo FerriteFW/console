@@ -100,7 +100,7 @@
 ## Firmware Update
 
 - Radios already on Ferrite only, over the cable. First installs need the whole-flash backup: `flash.py`.
-- Ferrite images only (the "Ferrite terminal" mark), up to 1,012 KB (`APP_MAX`, ferrite decision 338: 948 KB before). Stock goes back from the Install page.
+- Ferrite images only (the "Ferrite terminal" mark), up to 948 KB (`FERRITE_MAX`, below stock's marker sector at 0x080F0000; Dec 9, 2026, ferrite#523: a 960 KB image boot-looped on a radio, so decision 338's 1,012 KB no longer holds for Ferrite images; `APP_MAX` stays 1,012 KB for other images, as in `btf.py`). Stock goes back from the Install page.
 - The checks are `btf.py`'s, ported to `core/src/firmware.rs`. The core makes every frame, only from a checked file.
 - The frames are hello, model, count, the blocks, end. Nothing else reaches the bootloader.
 - REBOOT (LINK-24), then probes at 115200. No stock `PROGRAMBT9000U` nudge: Ferrite answers REBOOT.
