@@ -3,7 +3,7 @@
 // from). Airports, licensed sites and repeaters come tiled from data.ferritefw.dev (sites.svelte.ts, sitedata.ts). Turning entries into channels (numbers, zones, names,
 // ferrite's own checks) is the core's (core/src/library.rs).
 import { canLocate, here } from "./here";
-import { libraryAdd, parsePlace, slotTune, type LibraryAdded, type LibraryItem, type Place } from "./core";
+import { libraryAdd, loadCore, parsePlace, slotTune, type LibraryAdded, type LibraryItem, type Place } from "./core";
 import { activeSlotOf, radioPlace } from "./radioplace";
 import { channels } from "./channels.svelte";
 import { radio } from "./radio.svelte";
@@ -118,11 +118,22 @@ class Library {
     }
   }
 
-  show(tab: Library["tab"] = this.tab) {
+  /** The dialog opens once the wasm core has loaded (console#203): its parts read `P.limits`, which is unset until
+   *  then. A core that fails to load opens nothing (the page's banner says why). */
+  private async openOnceCoreUp() {
+    try {
+      await loadCore();
+    } catch {
+      return;
+    }
+    this.open = true;
+  }
+
+  show(tab: Library["tab"] = this.tab): Promise<void> {
     this.error = "";
     this.mode = "add";
     this.tab = tab;
-    this.open = true;
+    return this.openOnceCoreUp();
   }
 
   /** "add" (Channels' Add channels) or "tune" (Live View's Tune from map: Near me's map, a click tunes the radio). */
@@ -138,7 +149,7 @@ class Library {
     this.mode = "tune";
     this.tab = "near";
     this.view = "map";
-    this.open = true;
+    return this.openOnceCoreUp();
   }
 
   /**

@@ -288,8 +288,9 @@
 
   /** console#55, #104: a new channel at `at`, in zone `zone` when it has room; the ones from there move along as far
    *  as a gap. The panel opens on it. */
-  function insertAt(at: number, zone: number | null) {
+  async function insertAt(at: number, zone: number | null) {
     rowMenu = null;
+    await loadCore(); // console#203: the table's checks read P.limits
     const r = channels.insertAt(at, zone);
     if (r.why) return say(r.why);
     if (r.added === null) return;
@@ -375,6 +376,26 @@
     if (n) say(`Deleted ${plural(n, "channel")}.`, true);
   }
 
+  /** console#206: copies of channels (by number, or copied earlier with Ctrl/Cmd+C), each at the next free number
+   *  after its source, in its zone while that has room; the copies are ticked, the others unticked. */
+  async function duplicate(from: (number | Channel)[]) {
+    rowMenu = null;
+    await loadCore(); // console#203: the radio's limits come from the core
+    const r = channels.duplicate(from);
+    if (!r.added.length) return say(r.note);
+    selected.clear();
+    for (const n of r.added) selected.add(n);
+    lastPick = r.added[0];
+    zoneFilter = "all";
+    search = "";
+    const list = r.added.length > 8 ? `${r.added.slice(0, 8).join(", ")}…` : r.added.join(", ");
+    const what = r.added.length === 1 ? `Copied as channel ${r.added[0]}.` : `${plural(r.added.length, "copy", "copies")} added: ${list}.`;
+    say(`${what}${r.note ? ` ${r.note}` : ""}`, true);
+  }
+
+  /** Ctrl/Cmd+C's channels (as they were then), for Ctrl/Cmd+V. */
+  let clipboard: Channel[] = [];
+
   function bulk(e: Event, apply: (v: string) => void) {
     const el = e.currentTarget as HTMLSelectElement;
     const v = el.value;
@@ -382,9 +403,10 @@
     if (v !== "") apply(v);
   }
 
-  function addChannel() {
+  async function addChannel() {
     menuOpen = false;
     tab = "channels";
+    await loadCore(); // console#203: clicked before the core loads, it waits for the radio's limits
     const n = channels.addChannel();
     zoneFilter = "all";
     search = "";
@@ -401,6 +423,19 @@
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z" && !typing && !dialogUp && channels.history.length) {
       e.preventDefault();
       undo();
+    } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && tab === "channels" && !typing && !dialogUp && !window.getSelection()?.toString()) {
+      // console#206: Ctrl/Cmd+C copies the ticked channels (else the open one), Ctrl/Cmd+V adds copies of them.
+      const k = e.key.toLowerCase();
+      const picked = selected.size ? [...selected].sort((a, b) => a - b) : activeN !== null ? [activeN] : [];
+      if (k === "c" && picked.length) {
+        e.preventDefault();
+        clipboard = t.channels.filter((c) => picked.includes(c.number)).map((c) => JSON.parse(JSON.stringify(c)) as Channel);
+        const paste = e.metaKey ? "⌘V" : "Ctrl+V";
+        say(clipboard.length === 1 ? `Channel ${clipboard[0].number} copied: ${paste} adds a copy.` : `${plural(clipboard.length, "channel")} copied: ${paste} adds copies.`);
+      } else if (k === "v" && clipboard.length && !busy) {
+        e.preventDefault();
+        void duplicate(clipboard);
+      }
     } else if (e.key === "Escape") {
       if (menuOpen) menuOpen = false;
       else if (rowMenu) rowMenu = null;
@@ -711,12 +746,15 @@
   {@const n = rowMenu.n}
   {@const row = t.channels.find((c) => c.number === n)}
   {@const group = selected.has(n) && selected.size > 1 ? [...selected].sort((a, b) => a - b) : [n]}
-  <div class="rowmenu" role="menu" aria-label={`Channel ${n}`} style:left={`${Math.min(rowMenu.x, window.innerWidth - 250)}px`} style:top={`${Math.min(rowMenu.y, window.innerHeight - 170)}px`}>
+  <div class="rowmenu" role="menu" aria-label={`Channel ${n}`} style:left={`${Math.min(rowMenu.x, window.innerWidth - 250)}px`} style:top={`${Math.min(rowMenu.y, window.innerHeight - 215)}px`}>
     <button role="menuitem" disabled={busy || n <= 0} onclick={() => insertAt(n, row?.zone ?? null)}>
       <b>Insert channel above</b><span>A new channel at {n}; this one and the ones after it move along as far as a gap</span>
     </button>
     <button role="menuitem" disabled={busy || n >= (choices?.maxChannels ?? 4000)} onclick={() => insertAt(n + 1, row?.zone ?? null)}>
       <b>Insert channel below</b><span>A new channel at {n + 1}{t.channels.some((c) => c.number === n + 1) ? "; the ones after it move along as far as a gap" : ""}</span>
+    </button>
+    <button role="menuitem" disabled={busy} onclick={() => duplicate(group)}>
+      <b>{group.length > 1 ? `Duplicate ${group.length} selected` : "Duplicate"}</b><span>A copy at the next free number, in the same zone; or Ctrl+C, Ctrl+V</span>
     </button>
     <button
       role="menuitem"

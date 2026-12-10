@@ -53,6 +53,7 @@ import {
 import { intoChirpZone } from "./chirpzone";
 import { moveMap, orderMap, zoneMap } from "./reorder";
 import { dropZone } from "./zonedrop";
+import { copyChannels } from "./chancopy";
 import { WriteError } from "./link";
 import { prewrite, type Kept as Backup } from "./prewrite";
 import { partRadio, radio } from "./radio.svelte";
@@ -814,6 +815,32 @@ class Channels {
     this.remember();
     this.table.channels = [...this.table.channels, newChannel(n, "146.52")].sort((a, b) => a.number - b.number);
     return n;
+  }
+
+  /** console#206: copies of channels into the table, one undo. `sources`: channels (Ctrl/Cmd+V's, copied earlier) or
+   *  numbers in the table (Duplicate). Each goes at the first free number after its source (chancopy.ts), in the
+   *  source's zone while it has room. The new numbers, and what to tell (the radio full, a zone full), or "". */
+  duplicate(sources: Iterable<number | Channel>): { added: number[]; note: string } {
+    const src = [...sources]
+      .map((s) => (typeof s === "number" ? this.table.channels.find((c) => c.number === s) : s))
+      .filter((c): c is Channel => !!c)
+      .map((c) => clone($state.snapshot(c) as Channel));
+    if (!src.length) return { added: [], note: "" };
+    const max = P.limits.channels;
+    const r = copyChannels(
+      src,
+      this.table.channels.map((c) => c.number),
+      max,
+      this.zoneCounts(),
+      P.limits.zoneCap,
+    );
+    const notes: string[] = [];
+    if (!r.copies.length) return { added: [], note: `The radio holds ${max} channels and every number is used: delete one to make room for a copy.` };
+    if (r.left) notes.push(`The radio holds ${max} channels: copied ${r.copies.length} of ${src.length}.`);
+    if (r.noZone) notes.push(`${r.noZone === 1 ? "A copy's zone was" : `${r.noZone} copies' zones were`} full (${P.limits.zoneCap} channels at most): ${r.noZone === 1 ? "it is" : "they are"} in no zone.`);
+    this.remember();
+    this.table.channels = [...this.table.channels, ...r.copies].sort((a, b) => a.number - b.number);
+    return { added: r.copies.map((c) => c.number), note: notes.join(" ") };
   }
 
   /** Channels out of the table (undoable): how many went. */
