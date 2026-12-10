@@ -1,6 +1,6 @@
 // Connect through the bridge, the Live View, remote keys, and Disconnect putting the cable back at 115200.
 import { readFileSync } from "node:fs";
-import { connect, disconnect, expect, expectScreen, openConsole, screenId, shot, state, test } from "./helpers";
+import { connect, disconnect, expect, expectScreen, onRadio, openConsole, screenId, shot, state, test } from "./helpers";
 
 test.afterEach(async ({ page }) => disconnect(page));
 
@@ -160,4 +160,23 @@ test("keyboard: Enter is MENU and Esc is BACK; ? lists the keys; an open dialog 
   await expect(dlg).toBeHidden();
   await page.waitForTimeout(800);
   expect(await screenId(page)).toBe("Home");
+});
+
+/** PR #200 (LINK-67.2): slot C held by the pager (Pager mode, DEC-20) says "Pager" in the Live View panel, not APRS. */
+test("live panel: slot C held by the pager says Pager", async ({ page }) => {
+  test.skip(onRadio(), "switches Pager mode on: the simulator only");
+  await openConsole(page, "live");
+  await connect(page);
+  const cmd = (line: string) => page.evaluate((l) => (window as any).ferrite.radio.connectedLink.cmd(l), line);
+  const c = page.locator("[data-live-panel] .slot[data-slot='C']");
+  try {
+    await cmd("set 0 4 2 2 On"); // Pager mode: slot C decodes pages
+    await expect.poll(() => state(page, (f) => f.radio.now?.c_held), { timeout: 15_000 }).toBe("Pager");
+    await expect(c.locator(".sub")).toHaveText("Pager");
+    await expect(c.locator(".st")).toHaveText("Pager");
+    await expect(c).not.toContainText("APRS");
+  } finally {
+    await cmd("set 0 4 2 2 Off").catch(() => {});
+  }
+  await expect.poll(() => state(page, (f) => f.radio.now?.c_held), { timeout: 15_000 }).toBe("");
 });

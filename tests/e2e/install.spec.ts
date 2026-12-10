@@ -19,6 +19,9 @@ test.setTimeout(150_000);
 // test on this worker gets the simulator back.
 test.afterEach(async ({ page }) => {
   await page.goto("about:blank");
+  // The fake's mode back to plain: a later spec on this worker connects to the simulator as usual (a mode left with
+  // no_hello or stock_ack would leave its HELLO unanswered).
+  if (modeFile()) setMode({});
   const url = process.env.FERRITE_E2E_BRIDGE!;
   for (let tries = 0; tries < 20; tries++) {
     const ok = await new Promise<boolean>((done) => {
@@ -50,7 +53,7 @@ const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
 
 function setMode(m: Record<string, unknown>) {
   writeFileSync(modeFile(), JSON.stringify({ deaf_ms: 300, ...m }));
-  for (const f of ["mode.result.json", "mode.results.json", "mode.restore.json", "mode.dump.json"]) if (existsSync(join(dir(), f))) rmSync(join(dir(), f));
+  for (const f of ["mode.result.json", "mode.results.json", "mode.restore.json", "mode.dump.json", "mode.stock.json"]) if (existsSync(join(dir(), f))) rmSync(join(dir(), f));
 }
 
 /** A chip: noise, a non-blank calibration sector, a stretch of text (fdumpz's DEFLATE chunks) and one erased
@@ -455,6 +458,29 @@ test("install: a radio that answers as Ferrite goes to Update, nothing written",
   expect(existsSync(join(dir(), "mode.results.json"))).toBe(false); // nothing flashed
   const log = (await page.evaluate(() => (window as any).ferrite.debugLines())).join("\n");
   expect(log).toContain("answered: Update");
+});
+
+/** console#158: a Radioddity Trivox on its own firmware (V1.00) ACKs the programming hello (PROGRAMBT9000U) and then
+ *  ignores UPDATE, so it never restarts into its bootloader (the bridge's "stock_ack"). The backup must not hang: within
+ *  its wait it asks for the bootloader by hand (the two lower side keys), then stops with the same advice. */
+test("install: a radio that ACKs the programming hello but ignores UPDATE is asked to start its bootloader by hand", async ({ page }) => {
+  test.setTimeout(150_000);
+  const flashPath = join(dir(), "flash.bin");
+  writeFileSync(flashPath, chip());
+  setMode({ flash: flashPath, no_hello: true, stock_ack: true });
+  const seen = join(dir(), "mode.stock.json");
+  await serveRelease(page);
+  await open(page);
+  const w = wizard(page);
+  await w.getByRole("button", { name: "Back up the radio" }).click();
+  await expect(w.locator("p.msg")).toContainText("Turn the radio off, then hold the two lower side keys and turn it on.", { timeout: 15_000 });
+  // Console sent the hello, had its ACK, and asked for UPDATE (the radio just doesn't act on it).
+  const got = JSON.parse(readFileSync(seen, "utf8"));
+  expect(got.PROGRAMBT9000U).toBeGreaterThanOrEqual(1);
+  expect(got.UPDATE).toBeGreaterThanOrEqual(1);
+  // The wait (install.svelte.ts BOOT_WAIT_MS, 60 s) ends with the same advice, not a hang.
+  await expect(w.getByRole("alert")).toContainText("hold the two lower side keys, turn it on, then start this step again", { timeout: 80_000 });
+  expect(existsSync(join(dir(), "mode.results.json"))).toBe(false); // nothing flashed
 });
 
 /** BACKUP-1.6 (Alex, Dec 6): a radio started in update mode answers no HELLO whatever it runs: Install asks a Ferrite
