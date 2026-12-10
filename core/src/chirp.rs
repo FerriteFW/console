@@ -1132,6 +1132,24 @@ mod tests {
         assert!(i.notes[1].starts_with("line 6:") && i.notes[2].starts_with("line 7:"), "{:?}", i.notes);
     }
 
+    /// 10 m and 6 m repeaters from a CHIRP file (Discord, Dec 8, 2026: 0.9.11 skipped them as "an HF channel is
+    /// simplex"): from 18 MHz a channel takes a shift (CHAN-26, CHAN-26.4, ferrite decision 543), so they import
+    /// with it, a US 6 m repeater's 1 MHz too; below 18 MHz a shift is still refused, with a note.
+    #[test]
+    fn hf_repeaters_keep_their_shift() {
+        let f = "Location,Name,Frequency,Duplex,Offset,Mode\r\n\
+                 1,10m rpt,29.690000,-,0.100000,FM\r\n\
+                 2,6m rpt,51.810000,-,0.600000,FM\r\n\
+                 3,6m US,53.030000,-,1.000000,FM\r\n\
+                 4,6m BE,51.920000,-,0.200000,FM\r\n\
+                 5,40m,7.100000,-,0.100000,LSB\r\n";
+        let i = import(f, &[]).unwrap();
+        let d: Vec<(&str, &str, &str)> = i.channels.iter().map(|c| (c.rx.as_str(), c.duplex.as_str(), c.offset.as_str())).collect();
+        assert_eq!(&d[..4], [("29.69000", "-", "0.10000"), ("51.81000", "-", "0.60000"), ("53.03000", "-", "1.00000"), ("51.92000", "-", "0.20000")]);
+        assert!(i.notes.iter().all(|n| !n.starts_with("line 2:") && !n.starts_with("line 3:") && !n.starts_with("line 4:") && !n.starts_with("line 5:")), "{:?}", i.notes);
+        assert!(i.notes.iter().any(|n| n.starts_with("line 6:") && n.contains("18 MHz")), "below 18 MHz is simplex, with a note: {:?}", i.notes);
+    }
+
     /// Issue #85 item 4: CHIRP's one Skip column keeps S for a channel both skipped and priority, and the export
     /// says which lost priority; P alone and S alone come back as they were.
     #[test]
