@@ -359,10 +359,9 @@ test.describe("licensed sites, no radio", () => {
 // console#175 (PR #179): with Vite 8.4.2 "Add from library…" opened before the wasm core had loaded, every time:
 // ZoneTarget reads `P.limits` while `P` (src/lib/core.ts, set by loadCore) is still undefined, and the dialog never
 // shows. On Vite 8.3.4 the same race happens now and then (3 of 24 runs). The core's .wasm held back here makes it
-// happen every time. Skipped until console#203 is fixed: today it throws "Cannot read properties of undefined (reading
-// 'limits')" and no dialog opens.
+// happen every time. console#203: the dialog (and + Add channel) now wait for the core; before, the click threw
+// "Cannot read properties of undefined (reading 'limits')" and no dialog opened.
 test.describe("before the core loads", () => {
-  test.skip(true, "console#203: P.limits is read before loadCore() sets P (fails every time today)");
   test("Add from library… opened before the wasm core has loaded still opens", async ({ browser }) => {
     const p = await browser.newPage();
     const errors: string[] = [];
@@ -381,6 +380,28 @@ test.describe("before the core loads", () => {
     await p.getByRole("button", { name: "Add from library…" }).first().click();
     release();
     await expect(p.getByRole("dialog", { name: "Add channels" })).toBeVisible();
+    expect(errors, "no error thrown on the way").toEqual([]);
+    await p.close();
+  });
+
+  test("+ Add channel clicked before the wasm core has loaded adds the channel once it has", async ({ browser }) => {
+    const p = await browser.newPage();
+    const errors: string[] = [];
+    p.on("pageerror", (e) => errors.push(e.message));
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    await p.route("**/*.wasm", async (route) => {
+      await held;
+      await route.continue();
+    });
+    await blockTiles(p);
+    await p.goto(`/?bridge=${encodeURIComponent(process.env.FERRITE_E2E_BRIDGE!)}#/channels`);
+    const skip = p.getByRole("button", { name: "Look around without a radio" });
+    await skip.waitFor({ timeout: 3_000 }).catch(() => {});
+    if (await skip.isVisible()) await skip.click();
+    await p.getByRole("button", { name: "+ Add channel" }).click();
+    release();
+    await expect(p.locator('table.grid tr[data-n="1"]')).toBeVisible();
     expect(errors, "no error thrown on the way").toEqual([]);
     await p.close();
   });
