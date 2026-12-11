@@ -1,5 +1,5 @@
 /**
- * Licensed sites (Canada's TAFL, the US FCC's ULS), airports (OurAirports) and repeaters (HearHam) from the FerriteFW/data repo, published
+ * Licensed sites (Canada's TAFL, the US FCC's ULS, Australia's ACMA RRL), airports (OurAirports) and repeaters (HearHam) from the FerriteFW/data repo, published
  * at https://data.ferritefw.dev (its README's "Output" is the format). Each source is tiled by grid square (airports
  * and repeaters by 2-character field: its index's `level`): a place and radius fetch only the tiles the circle's box touches. Tiles are decoded once and kept in memory, and kept in Cache
  * Storage (the browser's and the Tauri webview's) under their URL plus the source's build date, so the next visit
@@ -12,6 +12,30 @@ import { readZip } from "./zip.ts";
 
 /** The data's base URL: VITE_DATA_URL (a local server of data/out for development), else the published site. */
 export const DATA_URL: string = ((import.meta as any).env?.VITE_DATA_URL as string | undefined)?.replace(/\/$/, "") || "https://data.ferritefw.dev";
+
+/** The licensed sites' sources, in the order Near me shows them as sub-filters of Licensed. */
+export const LICENSED_SOURCES = [
+  { src: "tafl", label: "Canada" },
+  { src: "fcc", label: "US" },
+  { src: "acma", label: "Australia" },
+] as const;
+
+/** Short names for the sources the data repo publishes; another source shows its title. */
+export const SOURCE_NAMES: Record<string, string> = {
+  ...Object.fromEntries(LICENSED_SOURCES.map((x) => [x.src, x.label])),
+  airports: "Airports",
+  repeaters: "Repeaters",
+};
+
+/** Each source's credit, short (Near me's data line). The Open Government Licence's statement and the ACMA's
+ * attribution are what their licences ask for wherever the data is credited, so they show in full. */
+export const SOURCE_CREDITS: Record<string, string> = {
+  repeaters: "HearHam",
+  tafl: "ISED (Open Government Licence – Canada)",
+  fcc: "FCC",
+  acma: "Based on Australian Communications and Media Authority information",
+  airports: "OurAirports",
+};
 
 /** A source as the top-level index.json lists it. */
 export type TopSource = {
