@@ -301,7 +301,7 @@ pub(crate) fn path_name(p: &[u8]) -> Option<&'static str> {
     }
 }
 
-fn items(g: u8, sub: u8) -> &'static [ferrite_app::screens::groups::Entry] {
+fn items(g: u8, sub: u8) -> ferrite_app::screens::groups::Items {
     Group { g, sub, row: 0 }.items()
 }
 
@@ -318,10 +318,10 @@ pub(crate) fn leaves() -> Vec<(Vec<u8>, &'static str, String, &'static str)> {
             let m = i as u8 + 1;
             let sub = items(g, m);
             if sub.is_empty() {
-                out.push((vec![g, m], e.name(), help_text(e), ""));
+                out.push((vec![g, m], e.name(), help_text(&e), ""));
             } else {
                 for (j, s) in sub.iter().enumerate() {
-                    out.push((vec![g, m, j as u8 + 1], s.name(), help_text(s), e.name()));
+                    out.push((vec![g, m, j as u8 + 1], s.name(), help_text(&s), e.name()));
                 }
             }
         }

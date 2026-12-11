@@ -89,7 +89,8 @@ impl Nor for Image {
     fn busy(&mut self) -> Result<bool, NorError> {
         Ok(false)
     }
-    async fn pause() {}
+    fn pause() {}
+    async fn pause_async() {}
 }
 
 /// Which layout the backup's Ferrite storage is in: its header's version (layout 3's place, then layout 2's), or
