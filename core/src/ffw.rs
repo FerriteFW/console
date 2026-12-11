@@ -436,4 +436,18 @@ mod tests {
         let p = read_with(key(), &with(&table[..table.len() - 1]), true).unwrap_err();
         assert!(p.iter().any(|x| x.contains("not an airline table")), "{p:?}");
     }
+
+    /// A real update file, when ferrite's target/ has one (`tools/mkbtf.sh tx`): it reads (unsigned, as a local
+    /// build is), every part in it is taken, and its parts are the kinds ferrite builds (0.9.13: the VT100 page gone,
+    /// spi/names.bin new in the fonts region).
+    #[test]
+    fn a_real_ffw_build_reads_when_present() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../ferrite/target/ferrite-tx.ffw");
+        let Ok(b) = std::fs::read(path) else { return };
+        let f = read(&b, true).unwrap_or_else(|p| panic!("{path}: {p:?}"));
+        assert!(!f.btf.is_empty());
+        let spi = f.manifest.files.iter().filter(|e| e.target == "spi").count();
+        assert_eq!(f.parts.len(), spi, "every SPI part taken");
+        assert!(f.parts.iter().all(|p| !p.file.contains("term-vt")), "{:?}", f.parts.iter().map(|p| &p.file).collect::<Vec<_>>());
+    }
 }

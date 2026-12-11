@@ -6,12 +6,14 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { allowUnsigned, connect, disconnect, expect, onRadio, openConsole, shot, state, test } from "./helpers";
+import { allowUnsigned, connect, disconnect, expect, onRadio, resetFake, openConsole, shot, state, test } from "./helpers";
 
 test.skip(onRadio(), "the HELLO hook and the fake bootloader run on the simulator only");
 test.afterEach(async ({ page }) => {
   await page.keyboard.press("Escape");
   await disconnect(page);
+  await page.goto("about:blank");
+  await resetFake(); // the update's REBOOT and the fake bootloader stay with the bridge otherwise
 });
 
 const modeFile = () => process.env.FERRITE_E2E_FAKEBOOT ?? "";

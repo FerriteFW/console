@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { crc32 } from "../../src/lib/zip";
-import { allowUnsigned, closeWelcome, connect, disconnect, expect, onRadio, openConsole, shot, test } from "./helpers";
+import { allowUnsigned, closeWelcome, connect, disconnect, expect, onRadio, resetFake, openConsole, shot, test } from "./helpers";
 
 // The worker's bridge sets the mode file once its fixture has run, so it is read when a test runs.
 const modeFile = () => process.env.FERRITE_E2E_FAKEBOOT ?? "";
@@ -18,6 +18,8 @@ test.skip(onRadio(), "the fake bootloader runs on the simulator only");
 test.afterEach(async ({ page }) => {
   await page.keyboard.press("Escape");
   await disconnect(page);
+  await page.goto("about:blank");
+  await resetFake(); // the update's REBOOT and the fake bootloader stay with the bridge otherwise
 });
 
 const resultPath = () => join(dirname(modeFile()), "mode.result.json");

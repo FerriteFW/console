@@ -30,6 +30,32 @@ export const test = base.extend<{}, { bridge: string }>({
   ],
 });
 
+/** The bridge's fakes back to plain (its `reset_fake`): no fake holding the cable (a reader, a bootloader, a restore)
+ *  and no REBOOT remembered, so MODE.json's `no_hello` holds again. A spec that updates or installs leaves both
+ *  behind on its worker (firmware.spec's update REBOOTs the simulator); the next spec there must not inherit them. */
+export async function resetFake() {
+  const url = process.env.FERRITE_E2E_BRIDGE!;
+  for (let tries = 0; tries < 20; tries++) {
+    const ok = await new Promise<boolean>((done) => {
+      const ws = new WebSocket(url);
+      ws.onmessage = (m) => {
+        if (typeof m.data !== "string") return;
+        const msg = JSON.parse(m.data);
+        if (msg.bridge) ws.send(JSON.stringify({ reset_fake: true }));
+        else if (msg.reset) {
+          ws.close();
+          done(true);
+        }
+      };
+      ws.onerror = () => done(false);
+      ws.onclose = () => done(false);
+    });
+    if (ok) return;
+    await new Promise((r) => setTimeout(r, 250)); // the page's connection is still closing
+  }
+  throw new Error("the bridge's fake didn't reset");
+}
+
 /** The worker's simulator over Bluetooth (BT513-paced): a second bridge's URL, or null on a radio. */
 export async function bluetoothBridge(): Promise<string | null> {
   return workerBridges?.bluetooth ? workerBridges.bluetooth() : null;

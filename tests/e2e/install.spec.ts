@@ -10,7 +10,7 @@ import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { allowUnsigned, expect, onRadio, shot, test } from "./helpers";
+import { allowUnsigned, expect, onRadio, resetFake, shot, test } from "./helpers";
 
 test.skip(onRadio(), "the fakes run on the simulator only");
 test.setTimeout(150_000);
@@ -22,26 +22,7 @@ test.afterEach(async ({ page }) => {
   // The fake's mode back to plain: a later spec on this worker connects to the simulator as usual (a mode left with
   // no_hello or stock_ack would leave its HELLO unanswered).
   if (modeFile()) setMode({});
-  const url = process.env.FERRITE_E2E_BRIDGE!;
-  for (let tries = 0; tries < 20; tries++) {
-    const ok = await new Promise<boolean>((done) => {
-      const ws = new WebSocket(url);
-      ws.onmessage = (m) => {
-        if (typeof m.data !== "string") return;
-        const msg = JSON.parse(m.data);
-        if (msg.bridge) ws.send(JSON.stringify({ reset_fake: true }));
-        else if (msg.reset) {
-          ws.close();
-          done(true);
-        }
-      };
-      ws.onerror = () => done(false);
-      ws.onclose = () => done(false);
-    });
-    if (ok) return;
-    await new Promise((r) => setTimeout(r, 250)); // the page's connection is still closing
-  }
-  throw new Error("the bridge's fake didn't reset");
+  await resetFake();
 });
 
 const modeFile = () => process.env.FERRITE_E2E_FAKEBOOT ?? "";
@@ -127,6 +108,8 @@ const named = (uid: string) => `rt950pro-backup-${uid.replaceAll(" ", "")}-20261
 /** `picker`: a stand-in for Chrome's save dialog that counts its writes; otherwise none (the download). `at`: the
  * Install wizard (#install) or the Back to stock page. */
 async function open(page: Page, picker = false, at: "install" | "restore" = "install") {
+  // An earlier spec on this worker (firmware.spec's update) may have left a REBOOT remembered: no_hello must hold.
+  await resetFake();
   await page.addInitScript((fake) => {
     const w = window as unknown as Record<string, unknown>;
     if (!fake) {
@@ -177,6 +160,43 @@ async function backUp(page: Page) {
   await wizard(page).getByRole("button", { name: "Back up the radio" }).click();
   await expect(wizard(page).getByRole("button", { name: "Save the backup…" })).toBeVisible({ timeout: 90_000 });
 }
+
+/** A REBOOT through the worker's bridge, as firmware.spec's update sends one (LINK-24); the bridge remembers it. */
+async function rebootThroughBridge() {
+  const body = [0x21, 1]; // REBOOT, seq 1
+  let c = 0xffff; // CRC-16/CCITT-FALSE, the link's
+  for (const x of body) {
+    c ^= x << 8;
+    for (let i = 0; i < 8; i++) c = c & 0x8000 ? ((c << 1) ^ 0x1021) & 0xffff : (c << 1) & 0xffff;
+  }
+  const raw = [...body, c & 0xff, c >> 8];
+  const cobs: number[] = [];
+  let block: number[] = [];
+  for (const x of raw)
+    if (x === 0) cobs.push(block.length + 1, ...block), (block = []);
+    else block.push(x);
+  cobs.push(block.length + 1, ...block, 0);
+  await new Promise<void>((done, fail) => {
+    const ws = new WebSocket(process.env.FERRITE_E2E_BRIDGE!);
+    ws.onmessage = (m) => {
+      if (typeof m.data !== "string" || !JSON.parse(m.data).bridge) return;
+      ws.send(new Uint8Array(cobs));
+      setTimeout(() => (ws.close(), done()), 1000);
+    };
+    ws.onerror = () => fail(new Error("the bridge refused the connection"));
+  });
+}
+
+// An update earlier on this worker (firmware.spec) REBOOTed the simulator through the bridge; the bridge kept that
+// REBOOT, so the next Install's radio answered HELLO as Ferrite despite no_hello and Back up stayed off (the
+// 0.9.13 e2e runs: install tests timing out on "Back up the radio" behind "This radio runs Ferrite").
+test("install: an update earlier on this worker doesn't make the next radio answer as Ferrite", async ({ page }) => {
+  await rebootThroughBridge();
+  await serveRelease(page);
+  await open(page);
+  await expect(wizard(page).getByText(/This radio runs Ferrite/)).toHaveCount(0);
+  await expect(wizard(page).getByRole("button", { name: "Back up the radio" })).toBeEnabled({ timeout: 20_000 });
+});
 
 test("install: back up, save, install; no SSB file asked for", async ({ page }, info) => {
   const flash = chip();
@@ -590,10 +610,21 @@ test("install: old Ferrite data in the backup is recovered, saved as a codeplug 
   await expect(w).toHaveCount(0);
   await expect(page).toHaveURL(/#\/channels$/);
   await expect(page.getByRole("dialog")).toContainText("Backup kept in Console until it closes", { timeout: 30_000 });
+  // The old data has no range presets part and Console never read the radio's: the write leaves the radio's
+  // range presets alone (it planned deleting every one, and the worker's later presets tests found none).
+  expect(await page.evaluate(() => (window as any).ferrite.channels.write?.presets ?? null)).toBeNull();
+  await expect(page.getByRole("dialog")).not.toContainText(/preset/i);
   await page.getByRole("dialog").getByRole("button", { name: /^Write \d+ changes?$/ }).click();
   await expect(page.getByRole("dialog")).toContainText("Read back: the radio holds the table.", { timeout: 60_000 });
   const log = (await page.evaluate(() => (window as any).ferrite.debugLines())).join("\n");
   expect(log).toContain("backup: old Ferrite data: layout 2, 1000 channels, 7 zones, settings yes, 3 contacts");
+  // The worker's simulator as it was (LINK-21.2's Put the radio back): later tests on this worker read its own
+  // table, not the recovered one (reorder.spec found its free numbers taken).
+  await page.getByRole("dialog").getByRole("button", { name: "Put the radio back" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Backup kept in Console until it closes", { timeout: 30_000 });
+  await expect(page.getByRole("dialog")).not.toContainText(/preset/i);
+  await page.getByRole("dialog").getByRole("button", { name: /^Write \d+ changes?$/ }).click();
+  await expect(page.getByRole("dialog")).toContainText("Read back: the radio holds the table.", { timeout: 60_000 });
 });
 
 /** BACKUP-2.3 (Alex, Dec 6): Start fresh on a radio that answers as Ferrite: behind a barrier (a codeplug offered
