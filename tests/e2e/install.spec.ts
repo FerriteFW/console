@@ -610,10 +610,21 @@ test("install: old Ferrite data in the backup is recovered, saved as a codeplug 
   await expect(w).toHaveCount(0);
   await expect(page).toHaveURL(/#\/channels$/);
   await expect(page.getByRole("dialog")).toContainText("Backup kept in Console until it closes", { timeout: 30_000 });
+  // The old data has no range presets part and Console never read the radio's: the write leaves the radio's
+  // range presets alone (it planned deleting every one, and the worker's later presets tests found none).
+  expect(await page.evaluate(() => (window as any).ferrite.channels.write?.presets ?? null)).toBeNull();
+  await expect(page.getByRole("dialog")).not.toContainText(/preset/i);
   await page.getByRole("dialog").getByRole("button", { name: /^Write \d+ changes?$/ }).click();
   await expect(page.getByRole("dialog")).toContainText("Read back: the radio holds the table.", { timeout: 60_000 });
   const log = (await page.evaluate(() => (window as any).ferrite.debugLines())).join("\n");
   expect(log).toContain("backup: old Ferrite data: layout 2, 1000 channels, 7 zones, settings yes, 3 contacts");
+  // The worker's simulator as it was (LINK-21.2's Put the radio back): later tests on this worker read its own
+  // table, not the recovered one (reorder.spec found its free numbers taken).
+  await page.getByRole("dialog").getByRole("button", { name: "Put the radio back" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Backup kept in Console until it closes", { timeout: 30_000 });
+  await expect(page.getByRole("dialog")).not.toContainText(/preset/i);
+  await page.getByRole("dialog").getByRole("button", { name: /^Write \d+ changes?$/ }).click();
+  await expect(page.getByRole("dialog")).toContainText("Read back: the radio holds the table.", { timeout: 60_000 });
 });
 
 /** BACKUP-2.3 (Alex, Dec 6): Start fresh on a radio that answers as Ferrite: behind a barrier (a codeplug offered
