@@ -1,16 +1,22 @@
 {
+ "ferrite": {
+  "version": "v0.9.13",
+  "file": "ferrite-0.9.13.ffw",
+  "sha256": "94b914b487838996de2a97808c6360c6334c71d753b8c794fc03dc79ac54c89e",
+  "bytes": 872865
+ },
  "reader": {
-  "version": "ferrite-reader v0.9.12",
+  "version": "ferrite-reader v0.9.13",
   "file": "ferrite-reader.btf",
-  "sha256": "d83b1ae21c0bfe15fcf0e9224485e3216b08a7359fb050e8f6edae769aaf7bee",
-  "bytes": 38912,
-  "minisig": "untrusted comment: signature from minisign secret key\nRUQbhRdY9EcsW1WGp/eS8e8mVVHeMklxBKrMaKRcdZJuLU0FeYJW83Z00sss7l2K4XS9cpWyX/cUnMtj7+SnnyVtiVyQheLslQo=\ntrusted comment: Ferrite v0.9.12 2852d9d\n/PjKK5dt7cjoaNlqhFHjGbfQXkdqnBea6HqaZ6maK2aKMDKckzgDOBogx2/dAAFHof482Wyrq7D43b82+4hSCA==\n"
+  "sha256": "34aee9ccc74e2cb17d8209fb592a1a9635f121ea536385d813d23829310275ee",
+  "bytes": 39936,
+  "minisig": "untrusted comment: signature from minisign secret key\nRUQbhRdY9EcsW92r+ItGK/9fhoSTAnoJJirfEStMwLyWX7EYu1hNTXDFjlFaJ4fQfmM2OHJ3QJ7j4YKwfXdBAbV52q70/pWxJAk=\ntrusted comment: Ferrite v0.9.13 8062af0\nhc3QdkCLr29FSJx85Ym79nSlPirTQi+zVPQNmoCdO6bwl5rCylhUqamuprROCwA807XQzimJe8KbhquElVqCBQ==\n"
  },
  "restorer": {
-  "version": "ferrite-restorer v0.9.12",
+  "version": "ferrite-restorer v0.9.13",
   "file": "ferrite-restorer.btf",
-  "sha256": "4d744cb16e2c901be1e846bab034f50e9024626ac1a0f0c64763778d487b4dca",
-  "bytes": 27648,
-  "minisig": "untrusted comment: signature from minisign secret key\nRUQbhRdY9EcsW8w0q4MS+3r/6rsi8eGqp2+J28Nqu7U27BXzJS/Q1XSAPT57obojHjnGRHc/j8VnDkXmbtBMB8+1YXh/KKn2Swc=\ntrusted comment: Ferrite v0.9.12 2852d9d\nnNFs0eBGZKvv4/PYtAx46Gp6TRaXq6AmBLpXsnq+I8CoIEKdeDtqUaGjP6JVfdl0daFuLz7sQQaRHq8/vXKsAA==\n"
+  "sha256": "2becabfbefd9cfcebd1b2fc0a474ce5783a9215c5f2387aa3f5a2a80f616e9fe",
+  "bytes": 28672,
+  "minisig": "untrusted comment: signature from minisign secret key\nRUQbhRdY9EcsW6Hews2DQ8eQf6iolUsHbXyPcv57ZQ9qS+LY5abEUMXx0Yygy8zXH9bEfElNNKBTJrdUrIpignSZ6v7RGdFhBgs=\ntrusted comment: Ferrite v0.9.13 8062af0\n94x+TVrsds4dOtn1jAmRx/Ro4wxQD64oH1ymwi9l9x8WhBejwy5ZvZzQarvcNFT9FI4rqsznCBnBxFwNbhlZDA==\n"
  }
 }
