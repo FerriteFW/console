@@ -94,9 +94,12 @@
   const txEdit = (how: "tx" | "shift") => (e: Event) => (txErr = channels.editTx(c.number, how, (e.currentTarget as HTMLInputElement).value));
   const text = (k: keyof Channel) => (e: Event) => set(k, (e.currentTarget as HTMLInputElement).value as never);
 
-  // A click on the row itself (not on a field) opens the side panel.
+  // A click on the row itself (not on a field) opens the side panel. With Shift it ticks the rows from the last
+  // one ticked to this one, with Ctrl or Cmd it ticks or unticks this one (as NeonPlug), without opening it.
   function rowClick(e: MouseEvent) {
     if ((e.target as HTMLElement).closest("input, select, button, label")) return;
+    if (e.shiftKey) return onselect(true, true);
+    if (e.ctrlKey || e.metaKey) return onselect(!selected, false);
     onopen();
   }
 </script>
