@@ -26,6 +26,7 @@
   import { DEV_TOOLS } from "../devtools";
   import { channelChoices, loadCore, type Channel, type Choices } from "../core";
   import { SORTS, sortChannels, sortKey } from "../chansort";
+  import { FIND_HELP, matchesFind, parseFind } from "../chanfind";
 
   /** A per-viewer preference (localStorage may be blocked: then it's just not kept). */
   function readPref(k: string): string | null {
@@ -89,11 +90,12 @@
   const pending = $derived(channels.pending);
   const baseNums = $derived(new Set((channels.base?.channels ?? []).map((c) => c.number)));
   const shown = $derived.by(() => {
-    const q = search.trim().toLowerCase();
+    // The Find box's words and filters (chanfind.ts: mode:, power:, tone:, zone:, band:, skip:, #12)
+    const terms = parseFind(search);
     const list = t.channels.filter((c) => {
       if (zoneFilter === "none" && c.zone !== null) return false;
       if (zoneFilter !== "all" && zoneFilter !== "none" && c.zone !== Number(zoneFilter)) return false;
-      return !q || c.name.toLowerCase().includes(q) || c.rx.startsWith(q) || String(c.number) === q;
+      return matchesFind(c, terms, t.zones);
     });
     return movable ? list : sortChannels(list, sortBy);
   });
@@ -423,6 +425,10 @@
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z" && !typing && !dialogUp && channels.history.length) {
       e.preventDefault();
       undo();
+    } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "a" && tab === "channels" && !typing && !dialogUp) {
+      // Ctrl/Cmd+A ticks every channel shown (the Find box's and the zone's rows), as NeonPlug
+      e.preventDefault();
+      tickAll(true);
     } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && tab === "channels" && !typing && !dialogUp && !window.getSelection()?.toString()) {
       // console#206: Ctrl/Cmd+C copies the ticked channels (else the open one), Ctrl/Cmd+V adds copies of them.
       const k = e.key.toLowerCase();
@@ -442,6 +448,11 @@
       else if (moveAsk) moveAsk = null;
       else if (ask) ask = null;
       else if (!dialogUp && activeN !== null) activeN = null;
+      else if (!dialogUp && selected.size) selected.clear(); // as NeonPlug: Escape clears the selection
+    } else if ((e.key === "Delete" || e.key === "Backspace") && !e.ctrlKey && !e.metaKey && !e.altKey && tab === "channels" && !typing && !dialogUp && selected.size && !busy) {
+      // Delete or Backspace deletes the ticked channels (undoable from the notice or Ctrl/Cmd+Z, as the bar's Delete)
+      e.preventDefault();
+      remove([...selected]);
     }
   }
 </script>
@@ -508,7 +519,7 @@
           <option value="none">No zone</option>
           {#each t.zones as z (z.number)}<option value={String(z.number - 1)}>{z.number} {z.name}</option>{/each}
         </select>
-        <input class="search" type="search" placeholder="Find: name, MHz or number" aria-label="Find a channel" bind:value={search} />
+        <input class="search" type="search" placeholder="Find: name, MHz, number, mode:nfm…" aria-label="Find a channel" title={FIND_HELP} bind:value={search} />
         <select bind:value={sortBy} aria-label="Sort the list" title="The order shown here only: channels keep their numbers, and nothing is written to the radio">
           {#each SORTS as o (o.key)}<option value={o.key}>{o.label}</option>{/each}
         </select>
@@ -624,6 +635,12 @@
               <option value="">Mode…</option>
               {#each choices.modes as m (m)}<option value={m}>{m}</option>{/each}
             </select>
+            <button
+              class="btn quiet"
+              disabled={!t.channels.some((c) => c.duplex.trim() && selected.has(c.number))}
+              onclick={() => channels.setMany(selected, { duplex: "", offset: "" })}
+              title="Transmit on the receive frequency: no repeater shift or split">Simplex</button
+            >
             <button
               class="btn quiet"
               disabled={!t.channels.some((c) => c.pos && selected.has(c.number))}
