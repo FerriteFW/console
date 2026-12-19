@@ -3,7 +3,7 @@
   // new zone (the default when the file's numbers clash with the table's: a RepeaterBook or CHIRP export numbers from
   // 0 or 1), merged by number, or replacing every channel.
   import { channels } from "../channels.svelte";
-  import { chirpNewZone, chirpZoneName, P, zoneOverCap } from "../core";
+  import { chirpNewZone, chirpZoneName, htcNewZones, P, zoneOverCap } from "../core";
 
   type How = "zone" | "merge" | "replace";
   let how = $state<How>("merge");
@@ -12,7 +12,10 @@
   let split = $state(true);
   const imp = $derived(channels.imported);
   const clashes = $derived(imp ? imp.channels.filter((c) => channels.table.channels.some((t) => t.number === c.number)).length : 0);
-  const nz = $derived(imp ? chirpNewZone($state.snapshot(imp.channels), $state.snapshot(channels.table), zoneName) : null);
+  // HTCommander: a new zone per region, named after it; CHIRP: one zone, named here.
+  const newZones = () =>
+    imp!.htc ? htcNewZones($state.snapshot(imp!) as typeof imp & object, $state.snapshot(channels.table)) : chirpNewZone($state.snapshot(imp!.channels), $state.snapshot(channels.table), zoneName);
+  const nz = $derived(imp ? newZones() : null);
   const byComment = $derived(imp ? imp.channels.filter((c) => c.zone !== null).length : 0);
   /** Merge or replace: the channels that name no zone, which go in the zone CHIRP. */
   const loose = $derived(imp ? imp.channels.length - byComment : 0);
@@ -24,7 +27,7 @@
     if (!imp || imp === seen) return;
     seen = imp;
     zoneName = chirpZoneName(imp.file, $state.snapshot(channels.table.zones));
-    const room = !chirpNewZone($state.snapshot(imp.channels), $state.snapshot(channels.table), zoneName).room;
+    const room = !newZones().room;
     how = clashes && room ? "zone" : "merge";
   });
 
@@ -42,7 +45,7 @@
 {#if imp}
   <div class="overlay" role="presentation">
     <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="imp-title">
-      <h2 id="imp-title">Import CHIRP CSV</h2>
+      <h2 id="imp-title">{imp.htc ? "Import HTCommander regions" : "Import CHIRP CSV"}</h2>
       <p><b>{imp.file}</b>: {imp.channels.length} channels{#if imp.skipped}, {imp.skipped} {imp.skipped === 1 ? "line" : "lines"} skipped{/if}.</p>
       {#if imp.notes.length}
         <ul class="notes">
@@ -50,11 +53,14 @@
         </ul>
       {/if}
       <label class="opt"
-        ><input type="radio" name="how" value="zone" checked={how === "zone"} disabled={!nz || !!nz.room} onchange={() => (how = "zone")} /> Add as new channels in a new zone</label
+        ><input type="radio" name="how" value="zone" checked={how === "zone"} disabled={!nz || !!nz.room} onchange={() => (how = "zone")} /> Add as new channels in {imp.htc ? "a new zone per region" : "a new zone"}</label
       >
       <div class="more" class:off={how !== "zone"}>
         {#if nz?.room}
           <p class="why">Not possible: {nz.room}.</p>
+        {:else if nz && imp.htc}
+          <p class="plan">Add {plural(nz.channels.length, "channel")} as {nz.numbers} in {plural(nz.zones.length, "new zone")}: {nz.zones.map((z) => z.name).join(", ")}.</p>
+          <p class="sub">Each region's channels in their order, at free numbers after the table's highest when they fit.</p>
         {:else if nz}
           <label class="zn">New zone name <input bind:value={zoneName} maxlength="16" aria-label="New zone name" disabled={how !== "zone"} /></label>
           {#if nz.name_error}
@@ -75,7 +81,9 @@
       </div>
       <label class="opt"><input type="radio" name="how" value="merge" checked={how === "merge"} onchange={() => (how = "merge")} /> Merge by number: {clashes} of the table's channels replaced, the rest kept</label>
       <label class="opt"><input type="radio" name="how" value="replace" checked={how === "replace"} onchange={() => (how = "replace")} /> Replace every channel in the table</label>
-      {#if how !== "zone" && loose}
+      {#if how !== "zone" && imp.htc}
+        <p class="plan">Each region goes in the zone of its name (a new one when the table has none); numbers follow the regions' slots (30 a region: 1-30, 31-60 …).</p>
+      {:else if how !== "zone" && loose}
         <p class="plan">{plural(loose, "channel")} whose Comment names no zone go in the zone CHIRP.</p>
       {/if}
       {#if over.length}

@@ -1,7 +1,7 @@
 //! The core for the browser. Structures cross as JSON strings (the UI parses them); bytes as `Uint8Array`.
 
 use ferrite_console_core::{
-    airlines, answers, aprs, aprs_settings, arrange, binx, channels, chirp, demo, ffw, firmware, install, keys, library, lists,
+    airlines, answers, aprs, aprs_settings, arrange, binx, channels, chirp, demo, ffw, firmware, htcommander, install, keys, library, lists,
     liveview, log, migrate, model, plan, records, rm08install, rm08stock, sats, session, settings, signature, timing, ui, uid, usbhid, wmm,
     zonecap,
 };
@@ -519,6 +519,35 @@ pub fn chirp_new_zone(channels: &str, table: &str, name: &str) -> Result<String,
     let c: Vec<channels::ChanView> = from_json(channels, "channels")?;
     let t: plan::Set = from_json(table, "table")?;
     Ok(json(&chirp::into_new_zone(&c, &t, name)))
+}
+
+/// An HTCommander regions file to `{channels, notes, skipped, zones}`: `zones` (JSON, the table's) with a new one for
+/// each region the table has no zone of.
+#[wasm_bindgen]
+pub fn htc_import(text: &str, zones: &str) -> Result<String, JsError> {
+    let z: Vec<channels::ZoneView> = from_json(zones, "zones")?;
+    htcommander::import(text, &z).map(|i| json(&i)).map_err(|e| JsError::new(&e))
+}
+
+/// Whether a file is an HTCommander regions file.
+#[wasm_bindgen]
+pub fn htc_is_file(text: &str) -> bool {
+    htcommander::is_file(text)
+}
+
+/// The import (JSON, `htc_import`'s) as new zones, a zone per region, at free numbers of the table (JSON `Set`).
+#[wasm_bindgen]
+pub fn htc_new_zones(imp: &str, table: &str) -> Result<String, JsError> {
+    let i: htcommander::HtImport = from_json(imp, "import")?;
+    let t: plan::Set = from_json(table, "table")?;
+    Ok(json(&htcommander::into_new_zones(&i, &t)))
+}
+
+/// The set as an HTCommander regions file: `{text, channels, regions, left_out, notes}`.
+#[wasm_bindgen]
+pub fn htc_export(set: &str) -> Result<String, JsError> {
+    let s: plan::Set = from_json(set, "set")?;
+    Ok(json(&htcommander::export(&s)))
 }
 
 /// A new zone's name from the file's name, unique among `zones` (JSON).

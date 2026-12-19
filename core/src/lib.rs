@@ -56,6 +56,7 @@ mod codeplug_example;
 pub mod demo;
 pub mod ffw;
 pub mod firmware;
+pub mod htcommander;
 pub mod install;
 pub mod keys;
 pub mod library;

@@ -307,7 +307,8 @@ export type PlanOp = { kind: "write" | "delete"; what: "zone" | "channel" | "pre
 export type Move = { from: number; to: number };
 /** `moves`: the channels that only change number (a renumber, insert or move), for the write dialog. */
 export type Plan = { changes: Change[]; begin: number[]; ops: PlanOp[]; problems: Problem[]; positions: number[]; moves: Move[] };
-export type ChirpImport = { channels: Channel[]; notes: string[]; skipped: number };
+/** `zones` (HTCommander only): the table's zones with a new one per region the table has none of; `htc` marks it. */
+export type ChirpImport = { channels: Channel[]; notes: string[]; skipped: number; zones?: Zone[]; htc?: boolean };
 
 const js = JSON.stringify;
 export const channelChoices = (): Choices => JSON.parse(wasm.channel_choices());
@@ -348,6 +349,13 @@ export type ChirpNewZone = { channels: Channel[]; zones: Zone[]; numbers: string
 export const chirpNewZone = (channels: Channel[], table: ChannelSet, name: string): ChirpNewZone =>
   JSON.parse(wasm.chirp_new_zone(js(channels), js(table), name));
 export const chirpZoneName = (file: string, zones: Zone[]): string => wasm.chirp_zone_name(file, js(zones));
+/** HTCommander's "all regions" file (htcommander-regions): regions as zones (console core htcommander.rs). */
+export const htcIsFile = (text: string): boolean => wasm.htc_is_file(text);
+export const htcImport = (text: string, zones: Zone[]): ChirpImport => ({ ...JSON.parse(wasm.htc_import(text, js(zones))), htc: true });
+/** The import as new zones, one per region, at free numbers (same shape as `chirpNewZone`). */
+export const htcNewZones = (imp: ChirpImport, table: ChannelSet): ChirpNewZone => JSON.parse(wasm.htc_new_zones(js(imp), js(table)));
+export type HtcExport = { text: string; channels: number; regions: number; left_out: number[]; notes: string[] };
+export const htcExport = (set: ChannelSet): HtcExport => JSON.parse(wasm.htc_export(js(set)));
 export const recordReader = (what: number, index: number) => new wasm.RecordReader(what, index);
 
 // Range presets (MENU 0 1 4, LINK-21's what 4: core/src/presets.rs). A preset's skipped frequencies (SCAN-10) aren't in

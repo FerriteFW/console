@@ -17,6 +17,9 @@ import {
   checkPreset,
   chirpExport,
   chirpImport,
+  htcExport,
+  htcImport,
+  htcIsFile,
   type ChirpNewZone,
   decodePresets,
   decodeSet,
@@ -540,11 +543,12 @@ class Channels {
     this.write = null;
   }
 
-  /** CHIRP CSV: parse a file for review (applied with `applyImport`). */
+  /** CHIRP CSV, or HTCommander's regions file (by its format marker): parse a file for review (applied with
+   *  `applyImport`). */
   importChirp(text: string, file: string) {
     this.error = "";
     try {
-      this.imported = { ...chirpImport(text, this.table.zones), file };
+      this.imported = { ...(htcIsFile(text) ? htcImport(text, this.table.zones) : chirpImport(text, this.table.zones)), file };
       debugLog(`import ${file}: ${this.imported.channels.length} channels, ${this.imported.skipped} skipped, ${this.imported.notes.length} notes; header "${text.split(/\r?\n/)[0].slice(0, 200)}"`);
     } catch (e) {
       this.error = `${file}: ${(e as Error).message}`;
@@ -585,7 +589,9 @@ class Channels {
     const imp = this.imported;
     // Merge: the table's channels keep their own zone where the file names none (an export and import changes nothing)
     const kept = replace ? undefined : new Map(this.table.channels.map((c) => [c.number, c.zone]));
-    return intoChirpZone($state.snapshot(this.table.zones) as Zone[], (imp ? $state.snapshot(imp.channels) : []) as Channel[], P.limits.zones, newZone, kept);
+    // HTCommander: the regions' zones (the table's, then the new ones) come with the import.
+    const zones = (imp?.zones ? $state.snapshot(imp.zones) : $state.snapshot(this.table.zones)) as Zone[];
+    return intoChirpZone(zones, (imp ? $state.snapshot(imp.channels) : []) as Channel[], P.limits.zones, newZone, kept);
   }
 
   private merged(replace: boolean, imported: Channel[]): Channel[] {
@@ -648,6 +654,25 @@ class Channels {
       this.notes = out.notes;
     } catch (e) {
       this.error = `CHIRP export: ${(e as Error).message ?? e}`;
+    }
+  }
+
+  async exportHtc() {
+    this.error = "";
+    try {
+      const out = htcExport(this.table);
+      const r = await saveAs(`${this.fileBase()}-htcommander.json`, new Blob([out.text], { type: "application/json" }));
+      if (r.status === "cancelled") {
+        this.source = "HTCommander export not saved: cancelled";
+        return;
+      }
+      const n = `${out.channels} ${out.channels === 1 ? "channel" : "channels"} in ${out.regions} ${out.regions === 1 ? "region" : "regions"}`;
+      const left = out.left_out.length ? `; ${out.left_out.length} left out` : "";
+      this.source =
+        r.status === "saved" ? `Exported ${n} for HTCommander${left}: ${r.name}` : `Saving ${n} for HTCommander${left}: ${r.name} — check your browser's downloads`;
+      this.notes = out.notes;
+    } catch (e) {
+      this.error = `HTCommander export: ${(e as Error).message ?? e}`;
     }
   }
 

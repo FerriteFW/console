@@ -495,10 +495,13 @@
             </button>
             <hr />
             <button role="menuitem" disabled={busy} onclick={() => choose(() => chirpInput.click())}>
-              <b>Import CHIRP / RepeaterBook…</b><span>A CHIRP CSV file (or a stock channel list): new zone, merge or replace</span>
+              <b>Import CHIRP / RepeaterBook / HTCommander…</b><span>A CHIRP CSV file, a stock channel list or HTCommander's regions file (.json): new zone, merge or replace</span>
             </button>
             <button role="menuitem" disabled={busy || !t.channels.length} onclick={() => choose(() => channels.exportChirp())}>
               <b>Export CHIRP…</b><span>The table as a CHIRP CSV file</span>
+            </button>
+            <button role="menuitem" disabled={busy || !t.channels.length} onclick={() => choose(() => channels.exportHtc())}>
+              <b>Export HTCommander…</b><span>The table as HTCommander's regions file: a region per zone, FM and AM channels</span>
             </button>
             <hr />
             <button role="menuitem" disabled={!connected || busy} onclick={() => choose(() => void saving(() => backUp("channels")))}>
@@ -532,7 +535,7 @@
       </div>
     {/if}
   </div>
-  <input bind:this={chirpInput} type="file" accept=".csv,text/csv" hidden onchange={(e) => pick(e, (s, n) => channels.importChirp(s, n))} />
+  <input bind:this={chirpInput} type="file" accept=".csv,text/csv,.json,application/json" hidden onchange={(e) => pick(e, (s, n) => channels.importChirp(s, n))} />
   <input bind:this={fileInput} type="file" accept={OPEN_ACCEPT} hidden onchange={open} />
 
   {#if channels.restored}
