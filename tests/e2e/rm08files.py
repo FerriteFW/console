@@ -8,7 +8,7 @@
 - stock.binX: the tests' stand-in for Radtel's app (fakerm08.STOCK_MARK, 256 KB), and icons.bin (what lies past it);
 - chip.bin (4 MB: calibration, stock data, the bootloader's fonts' place) and chip-ferrite.bin (the same with an
   earlier Ferrite install's layout header: the clean install's erase);
-- state.json / state-ferrite.json for the bridge's --fake-rm08-state;
+- state.json / state-ferrite.json / state-stall.json for the bridge's --fake-rm08-state;
 - rm08py.fbin: that radio's backup as Ferrite's tools/rm08.py writes it (dump-spi and dump-mcu into one .fbin).
 
     FERRITE_DIR=../wt-ffw python3 tests/e2e/rm08files.py OUT_DIR
@@ -93,8 +93,10 @@ ferrite_chip = bytearray(chip)
 ferrite_chip[0:20] = h
 ferrite_chip[0x10000:0x11000] = b"\x5a" * 0x1000
 put("chip-ferrite.bin", bytes(ferrite_chip))
+put("chip-stall.bin", bytes(chip))  # the cancelled wait's test: a stock radio of its own
 
-for name, c, rchip in (("state.json", "chip.bin", "scrambled"), ("state-ferrite.json", "chip-ferrite.bin", "as_is")):
+for name, c, rchip in (("state.json", "chip.bin", "scrambled"), ("state-ferrite.json", "chip-ferrite.bin", "as_is"),
+                        ("state-stall.json", "chip-stall.bin", "scrambled")):
     with open(os.path.join(out, name), "w") as f:
         json.dump({"flash": os.path.join(out, c), "stock": os.path.join(out, "stock.binX"), "icons": os.path.join(out, "icons.bin"),
                    "power_off_ms": 1500, "restorer_chip": rchip, "uid": "3F2A91C07D44012389ABCDEF"}, f)

@@ -58,6 +58,12 @@ enum Open {
 #[derive(Default)]
 struct App {
     open: Mutex<Option<Open>>,
+    /// The number of the open in `open` (each `transport_open` takes the next): a write or close from a page's older
+    /// connection names its own and never reaches a newer one (the RM-08 installer on Windows, Dec 20, 2026: an
+    /// open that finished after the page had given up on it could take the device from the page's next one).
+    conn: std::sync::atomic::AtomicU64,
+    /// Held through each open and close, so a late open never replaces a newer one.
+    opening: Mutex<()>,
     central: ble::Radios,
 }
 
@@ -83,6 +89,8 @@ impl App {
 struct Opened {
     label: String,
     baud: Option<u32>,
+    /// This open's number: `transport_write` and `transport_close` take it back.
+    conn: u64,
 }
 
 /// Whether this desktop can play Console's videos (H.264 MP4 from ferritefw.dev). Linux's WebKitGTK plays media
@@ -186,52 +194,75 @@ async fn open_transport(
     id: String,
     events: Channel<InvokeResponseBody>,
 ) -> Result<Opened, String> {
+    let _one = app.opening.lock().await;
     app.shut().await;
-    let (open, opened) = match kind.as_str() {
+    let (open, mut opened) = match kind.as_str() {
         "cable" => {
             let base = ferrite_console_core::timing::CABLE_BAUD;
             let s = tauri::async_runtime::spawn_blocking(move || serial::SerialLink::open(&id, base, sink(events)))
                 .await
                 .map_err(|e| e.to_string())??;
-            let opened = Opened { label: s.label.clone(), baud: Some(s.baud()) };
+            let opened = Opened { label: s.label.clone(), baud: Some(s.baud()), conn: 0 };
             (Open::Serial(s), opened)
         }
         "usb" => {
             let h = tauri::async_runtime::spawn_blocking(move || hid::HidLink::open(&id, sink(events)))
                 .await
                 .map_err(|e| e.to_string())??;
-            let opened = Opened { label: h.label.clone(), baud: None };
+            let opened = Opened { label: h.label.clone(), baud: None, conn: 0 };
             (Open::Hid(h), opened)
         }
         "touch" => {
             let t = tauri::async_runtime::spawn_blocking(move || touch::TouchLink::open(&id, sink(events)))
                 .await
                 .map_err(|e| e.to_string())??;
-            let opened = Opened { label: t.label.clone(), baud: None };
+            let opened = Opened { label: t.label.clone(), baud: None, conn: 0 };
             (Open::Touch(t), opened)
         }
         "bluetooth" => {
             let b = app.central.open(&id, sink(events)).await?;
-            let opened = Opened { label: b.label.clone(), baud: None };
+            let opened = Opened { label: b.label.clone(), baud: None, conn: 0 };
             (Open::Ble(b), opened)
         }
         other => return Err(format!("No native transport for {other}.")),
     };
-    *app.open.lock().await = Some(open);
+    let mut slot = app.open.lock().await;
+    opened.conn = app.conn.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+    *slot = Some(open);
     Ok(opened)
 }
 
+/// `conn`: the open the page writes to; another (a newer one) refuses the write.
+fn stale(app: &App, conn: Option<u64>) -> bool {
+    conn.is_some_and(|c| c != app.conn.load(std::sync::atomic::Ordering::SeqCst))
+}
+
+const REPLACED: &str = "This connection was replaced by a newer one.";
+
 #[tauri::command]
-async fn transport_write(app: State<'_, App>, bytes: Vec<u8>) -> Result<(), String> {
-    let r = match app.open.lock().await.as_ref() {
-        Some(Open::Serial(s)) => s.write(&bytes),
-        Some(Open::Ble(b)) => b.write(&bytes).await,
-        Some(Open::Hid(h)) => h.write(&bytes),
-        Some(Open::Touch(t)) => t.write(&bytes),
-        None => Err("Not connected.".into()),
+async fn transport_write(app: State<'_, App>, bytes: Vec<u8>, conn: Option<u64>) -> Result<(), String> {
+    let n = bytes.len();
+    let open = app.open.lock().await;
+    let r = if stale(&app, conn) {
+        debug::line(&format!("transport_write {n} B: refused, connection {conn:?} replaced"));
+        Err(REPLACED.into())
+    } else {
+        match open.as_ref() {
+            Some(Open::Serial(s)) => s.write(&bytes),
+            Some(Open::Ble(b)) => b.write(&bytes).await,
+            // the RM-08: the I/O thread's answer waited for off the lock and off the async runtime, with a time-out
+            // (a device gone while open must not hold every later write, close and open)
+            Some(Open::Hid(h)) => {
+                let w = h.writer();
+                drop(open);
+                tauri::async_runtime::spawn_blocking(move || w.write(&bytes)).await.map_err(|e| e.to_string())?
+            }
+            Some(Open::Touch(t)) => t.write(&bytes),
+            None => Err("Not connected.".into()),
+        }
     };
     if debug::on() {
-        debug::result(&format!("transport_write {} B", bytes.len()), &r);
+        debug::result(&format!("transport_write {n} B"), &r);
     }
     r
 }
@@ -264,7 +295,12 @@ async fn touch_find(ms: u64) -> Result<Vec<touch::Found>, String> {
 }
 
 #[tauri::command]
-async fn transport_close(app: State<'_, App>) -> Result<(), String> {
+async fn transport_close(app: State<'_, App>, conn: Option<u64>) -> Result<(), String> {
+    let _one = app.opening.lock().await;
+    if stale(&app, conn) {
+        debug::line(&format!("transport_close: connection {conn:?} replaced already, nothing closed"));
+        return Ok(());
+    }
     debug::line("transport_close");
     app.shut().await;
     Ok(())
@@ -520,7 +556,18 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{file_error_as, json_bytes};
+    use super::{file_error_as, json_bytes, stale, App};
+
+    /// A page's older connection (an open it gave up on, finishing late) never writes to or closes the newer one.
+    #[test]
+    fn an_older_connection_is_stale() {
+        let app = App::default();
+        app.conn.store(2, std::sync::atomic::Ordering::SeqCst);
+        assert!(stale(&app, Some(1)));
+        assert!(!stale(&app, Some(2)));
+        assert!(!stale(&app, None)); // callers that name no connection: as before
+    }
+
     use std::io::{Error, ErrorKind};
     use std::path::Path;
 

@@ -100,6 +100,10 @@
         <p class="sub">{R.pct}%</p>
       {/if}
       <p class="warn">Keep the USB cable in and the 13.8 V supply on until this says done.</p>
+      {#if R.waiting}
+        <p class="sub">The radio is on but Console hasn't found it? Cancel the wait, then start this step again.</p>
+        <p><button class="btn" data-k="rm08-cancel-wait" onclick={() => R.cancelWait()}>Cancel the wait</button></p>
+      {/if}
     </div>
   {/if}
   {#if R.running === job || R.step[job] !== "idle"}

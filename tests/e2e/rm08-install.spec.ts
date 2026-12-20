@@ -9,7 +9,7 @@ import { closeWelcome, expect, noSaveDialog, onRadio, shot, test } from "./helpe
 import { ferriteDir, startRm08Bridge, type Bridges } from "./procs";
 import type { Page, TestInfo } from "@playwright/test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -271,6 +271,43 @@ test("rm08: a chip with an earlier install's data: the restorer erases it first 
   expect(r).toMatchObject({ errors: [], erased_ferrite: true, cal_untouched: true, fonts_untouched: true });
   const fl = json("state-ferrite.rm08.json").map((x: { flashed?: string }) => x.flashed).filter(Boolean);
   expect(fl).toEqual(["reader", "restorer", "ferrite"]);
+});
+
+test("rm08: a wait for the power key can be cancelled, and Finish the install is offered after Console restarts", async ({ page }, info) => {
+  // An RM-08 tester on Windows, Dec 20, 2026: the wait after Ferrite went in never ended, its Cancel didn't exist, and
+  // closing Console lost "Ferrite is in, its parts are next", so the parts could never be written.
+  await open(page, "state-stall.json", "stock", "install");
+  await startInstall(page);
+  await backUp(page, info, "rm08-stall");
+  const w = wiz(page);
+  await chooseFfw(page);
+  writeFileSync(`${statePath}.stayoff`, ""); // the owner never gets the radio back on (as the stall looked)
+  await w.getByRole("button", { name: "Install Ferrite" }).click();
+  await expect(page.locator('[data-k="rm08-power"]')).toContainText("it starts Ferrite", { timeout: 60_000 });
+  await w.locator('[data-k="rm08-cancel-wait"]').click();
+  await expect(w.locator('[data-k="rm08-error"]')).toContainText("Stopped", { timeout: 15_000 });
+  await expect(w.getByRole("button", { name: "Finish the install (its SPI parts)" })).toBeEnabled();
+  await shots(page, info, "rm08-stall-cancelled");
+
+  // Console closed and started again: a new page (sessionStorage gone, localStorage kept)
+  const again = await page.context().newPage();
+  await page.close();
+  rmSync(`${statePath}.stayoff`);
+  await noSaveDialog(again);
+  await again.goto(`/?bridge=${encodeURIComponent(b!.url)}#/install`);
+  await closeWelcome(again);
+  // as the tester's fresh Console: connected to the Ferrite that runs (the job takes that session's device)
+  await again.locator(".bar").getByRole("button", { name: "Bridge", exact: true }).click();
+  await expect(status(again)).toContainText("Connected: Bridge (RM-08 USB", { timeout: 30_000 });
+  await again.getByRole("region", { name: "RM-08 install" }).getByRole("button", { name: /^(Start|Continue|Finish) install/ }).click();
+  const w2 = wiz(again);
+  await expect(w2.locator('[data-k="rm08-ferrite-in"]')).toBeVisible();
+  await nextStep(again); // its SPI parts are next: straight to the install step
+  await chooseFfw(again);
+  await w2.getByRole("button", { name: "Finish the install (its SPI parts)" }).click();
+  await atStep(again, "install", 4, 180_000);
+  const fl = json("state-stall.rm08.json").map((x: { flashed?: string }) => x.flashed).filter(Boolean);
+  expect(fl).toEqual(["reader", "ferrite"]); // the parts only: no second flash
 });
 
 test("rm08: a backup written by Ferrite's tools/rm08.py (.fbin) is read for Back to stock", async ({ page }) => {

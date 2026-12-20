@@ -76,6 +76,10 @@ pub fn open_error(path: &str, e: &hidapi::HidError) -> String {
 /// How long one read waits: a write waits at most this long for the I/O thread.
 const READ_MS: i32 = 10;
 
+/// How long a write waits for the I/O thread's answer at most: hidapi's own write time-out on Windows is 1 s, so
+/// this is only reached when the thread itself is stuck (a device gone while open).
+const WRITE_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+
 enum Cmd {
     Write(Vec<u8>, mpsc::Sender<Result<(), String>>),
 }
@@ -131,18 +135,44 @@ impl HidLink {
         Ok(Self { cmds, stop, io: Some(io), label })
     }
 
-    /// One whole report (64 bytes, ID 0xF0 first), as the webview built it.
-    pub fn write(&self, report: &[u8]) -> Result<(), String> {
-        check_report(report)?;
-        let (done, result) = mpsc::channel();
-        self.cmds.send(Cmd::Write(report.to_vec(), done)).map_err(|_| "The USB link stopped.".to_string())?;
-        result.recv().map_err(|_| "The USB link stopped.".to_string())?
+    /// A handle that writes to this device without holding the link (lib.rs's `transport_write`).
+    pub fn writer(&self) -> Writer {
+        Writer(self.cmds.clone())
     }
 
     pub fn close(mut self) {
         self.stop.store(true, Ordering::Relaxed);
         if let Some(t) = self.io.take() {
             let _ = t.join();
+        }
+    }
+}
+
+impl Drop for HidLink {
+    /// A link dropped without `close` still lets its device go: the I/O thread stops within a read's wait.
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Writes to an opened RM-08 through its I/O thread.
+pub struct Writer(mpsc::Sender<Cmd>);
+
+impl Writer {
+    /// One whole report (64 bytes, ID 0xF0 first), as the webview built it; an error, never a wait without end,
+    /// when the I/O thread doesn't answer within [`WRITE_WAIT`].
+    pub fn write(&self, report: &[u8]) -> Result<(), String> {
+        self.write_within(report, WRITE_WAIT)
+    }
+
+    fn write_within(&self, report: &[u8], wait: std::time::Duration) -> Result<(), String> {
+        check_report(report)?;
+        let (done, result) = mpsc::channel();
+        self.0.send(Cmd::Write(report.to_vec(), done)).map_err(|_| "The USB link stopped.".to_string())?;
+        match result.recv_timeout(wait) {
+            Ok(r) => r,
+            Err(mpsc::RecvTimeoutError::Timeout) => Err("The RM-08 didn't take the report within 3 s (it went away?).".into()),
+            Err(mpsc::RecvTimeoutError::Disconnected) => Err("The USB link stopped.".into()),
         }
     }
 }
@@ -168,6 +198,27 @@ fn write_report(dev: &hidapi::HidDevice, r: &[u8]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stuck_io_thread_fails_the_write_instead_of_holding_it() {
+        // the I/O thread alive but never answering (stuck in a write to a device that went): the write gives up
+        let (tx, _held) = mpsc::channel::<Cmd>();
+        let mut r = [0u8; REPORT_LEN];
+        r[0] = REPORT_ID;
+        let t = std::time::Instant::now();
+        let e = Writer(tx).write_within(&r, std::time::Duration::from_millis(50)).unwrap_err();
+        assert!(e.contains("didn't take"), "{e}");
+        assert!(t.elapsed() < std::time::Duration::from_secs(1));
+    }
+
+    #[test]
+    fn a_stopped_io_thread_fails_the_write_at_once() {
+        let (tx, rx) = mpsc::channel::<Cmd>();
+        drop(rx);
+        let mut r = [0u8; REPORT_LEN];
+        r[0] = REPORT_ID;
+        assert_eq!(Writer(tx).write(&r).unwrap_err(), "The USB link stopped.");
+    }
 
     #[test]
     fn only_whole_f0_reports() {

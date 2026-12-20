@@ -177,6 +177,7 @@ class FakeRM08:
                 self.state = {}
         self.sub = None           # the reader's console or the restorer's link, in those modes
         self.off_until = 0.0
+        self.switched_off = False
         # The MCU's flash from 0x08000000: a bootloader that isn't Radtel's, the stock app (the state's "stock"),
         # stock's icons past it (the state's "icons"), the rest erased.
         self.mcu = bytearray(b"\xff" * (FLASH_END - MCU_BASE))
@@ -241,8 +242,12 @@ class FakeRM08:
             self.seq_out = (self.seq_out + 1) & 0xFFFF
 
     def from_host(self, r):
-        if time.time() < self.off_until:
-            return  # switched off: the owner hasn't pressed the power key yet
+        # switched off: the owner hasn't pressed the power key yet (while "<state>.stayoff" exists, not at all: a test
+        # of a wait that doesn't end)
+        stay = self.state_path and os.path.exists(self.state_path + ".stayoff")
+        if time.time() < self.off_until or (stay and self.switched_off):
+            return
+        self.switched_off = False  # on again: answering
         f = decode(r)
         if f is None:
             self.log("fake RM-08: a bad report")
@@ -262,6 +267,7 @@ class FakeRM08:
         self.log(f"fake RM-08: restarts as {mode}{' (off until the power key)' if off else ''}")
         self.mode, self.cps, self.seq_in, self.seq_out = mode, 0, 0, 0
         self._start_sub(mode)
+        self.switched_off = off
         if off:
             self.off_until = time.time() + self.state.get("power_off_ms", 0) / 1000
         self.restart()

@@ -12,7 +12,9 @@ const api = () => import("@tauri-apps/api/core");
 
 type PortRow = { name: string; detail: string; cable: boolean };
 type BleRow = { id: string; name: string; rssi: number | null };
-type Opened = { label: string; baud: number | null };
+/** `conn`: the shell's number for this open; writes and the close name it, so an older connection of the page's
+ *  never reaches a newer one (src-tauri/src/lib.rs). */
+type Opened = { label: string; baud: number | null; conn: number };
 type HidRow = { path: string; name: string; serial: string; interface: number };
 
 const sources = {
@@ -51,6 +53,12 @@ const sources = {
   },
 };
 
+/** How many RM-08s hidapi sees on USB now. */
+export async function nativeRm08s(): Promise<number> {
+  const { invoke } = await api();
+  return (await invoke<HidRow[]>("hid_devices")).length;
+}
+
 export class NativeTransport implements Transport {
   readonly slow: boolean;
   label = "";
@@ -62,6 +70,7 @@ export class NativeTransport implements Transport {
   private closing = false;
 
   private id = "";
+  private conn = 0;
 
   private constructor(readonly kind: TransportKind) {
     this.slow = kind === "bluetooth";
@@ -106,6 +115,7 @@ export class NativeTransport implements Transport {
     };
     const opened = await invoke<Opened>("transport_open", { kind, id, events });
     t.id = id;
+    t.conn = opened.conn;
     t.label = opened.label;
     if (opened.baud != null) t.baud = opened.baud;
     return t;
@@ -123,7 +133,7 @@ export class NativeTransport implements Transport {
   write(bytes: Uint8Array): Promise<void> {
     const run = async () => {
       const { invoke } = await api();
-      await invoke("transport_write", { bytes: Array.from(bytes) });
+      await invoke("transport_write", { bytes: Array.from(bytes), conn: this.conn });
     };
     const r = this.queue.then(run, run);
     this.queue = r.catch(() => {});
@@ -133,7 +143,7 @@ export class NativeTransport implements Transport {
   async close() {
     this.closing = true;
     const { invoke } = await api();
-    await invoke("transport_close");
+    await invoke("transport_close", { conn: this.conn });
   }
 }
 
@@ -145,6 +155,7 @@ export class NativeHidPort implements ReportPort {
   onClose: (why: string) => void = () => {};
   private closing = false;
   private queue: Promise<void> = Promise.resolve();
+  private conn = 0;
 
   private constructor(
     private id: string,
@@ -176,8 +187,17 @@ export class NativeHidPort implements ReportPort {
       } else p.onReport(new Uint8Array(m));
     };
     const opened = await invoke<Opened>("transport_open", { kind, id, events });
+    p.conn = opened.conn;
     p.label = opened.label;
     return p;
+  }
+
+  /** The one RM-08 on USB, no picker (the installer in a new session); an error when none or several. */
+  static async only(): Promise<NativeHidPort> {
+    const { invoke } = await api();
+    const rows = await invoke<HidRow[]>("hid_devices");
+    if (rows.length !== 1) throw new Error(rows.length ? "More than one RM-08 is connected: pick one." : "The RM-08 isn't on USB yet.");
+    return NativeHidPort.openId(rows[0].path);
   }
 
   /** The same device path; after a restart hidapi may give it another path, so the one RM-08 listed then. The
@@ -194,7 +214,7 @@ export class NativeHidPort implements ReportPort {
   send(report: Uint8Array): Promise<void> {
     const run = async () => {
       const { invoke } = await api();
-      await invoke("transport_write", { bytes: Array.from(report) });
+      await invoke("transport_write", { bytes: Array.from(report), conn: this.conn });
     };
     const r = this.queue.then(run, run);
     this.queue = r.catch(() => {});
@@ -204,6 +224,6 @@ export class NativeHidPort implements ReportPort {
   async close() {
     this.closing = true;
     const { invoke } = await api();
-    await invoke("transport_close");
+    await invoke("transport_close", { conn: this.conn });
   }
 }
