@@ -117,9 +117,10 @@ if [ ${#upd[@]} -gt 0 ]; then
 else
   $ssh "$host" "rm -f $dir/updater.env"
 fi
-$ssh "$host" bash -s -- "$dir" "$what" <<'REMOTE'
+# RM08=1: the RM-08 tester build (build:app:rm08: its radio choice, wizard and USB link; rm08build.ts)
+$ssh "$host" bash -s -- "$dir" "$what" "${RM08:+:rm08}" <<'REMOTE'
 set -euo pipefail
-dir=$HOME/$1 what=$2
+dir=$HOME/$1 what=$2 front=${3:-}
 cd "$dir"
 envf=() cfg='{"build":{"beforeBuildCommand":""}}'
 if [ -f updater.env ]; then envf=(--env-file "$dir/updater.env"); cfg='{"build":{"beforeBuildCommand":""},"bundle":{"createUpdaterArtifacts":true}}'; fi
@@ -140,8 +141,8 @@ out=$dir/out; rm -rf "$out"; mkdir -p "$out"
 # npm packages (the Tauri CLI's binary included) run in either box, both x86-64 Linux. The Tauri builds then skip
 # their beforeBuildCommand. (They each ran npm ci and the whole front end before, one after the other.)
 fe=$(date +%s)
-run ferrite-console-desktop-linux target-linux "npm ci --no-audit --no-fund --silent && npm run build:app >/dev/null 2>&1" ||
-  { echo "the front end failed: npm run build:app on its own shows why" >&2; exit 1; }
+run ferrite-console-desktop-linux target-linux "npm ci --no-audit --no-fund --silent && npm run build:app$front >/dev/null 2>&1" ||
+  { echo "the front end failed: npm run build:app$front on its own shows why" >&2; exit 1; }
 echo "front end: $(( $(date +%s) - fe )) s"
 # Then Linux and Windows at once: their cargo targets are apart, and a release build spends long stretches on one
 # core (LTO with one codegen unit), so two side by side finish in little more than the slower one's time.
