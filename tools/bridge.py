@@ -398,8 +398,22 @@ class FakeRm08Target(TcpTarget):
         loop = asyncio.get_running_loop()
         self.fake.to_host = on_data
         await super().open(self.fake.from_link, on_close)
-        self.fake.to_link = lambda b: self.w.write(bytes(b))
         self.fake.restart = lambda: loop.call_later(0.05, on_close, f"the fake RM-08 restarted as {self.fake.mode}")
+        # The state's "stamp_restart_lag_ms": Ferrite's restart on the update's layout stamp (a link DATA_WRITE, STAMP),
+        # as on Windows (Dec 20, 2026): the old session still answers the handshake for a moment, then the device
+        # goes and comes back. Without it the simulator's session runs on, as before.
+        lag = self.fake.state.get("stamp_restart_lag_ms")
+        frames = LinkFrames()
+
+        def to_link(b):
+            self.w.write(bytes(b))
+            if lag and self.fake.mode == "ferrite":
+                for ty, _seq, payload in frames.feed(bytes(b)):
+                    if ty == DATA_WRITE and payload[:1] == bytes([DATA_STAMP]):
+                        self.fake.log(f"fake RM-08: the layout stamped; Ferrite restarts in {lag} ms")
+                        loop.call_later(lag / 1000, self.fake._go, "ferrite")
+
+        self.fake.to_link = to_link
 
     async def write(self, b):
         self.fake.from_host(b)
@@ -409,6 +423,8 @@ class FakeRm08Target(TcpTarget):
 
 
 REBOOT = 0x21
+DATA_WRITE = 0x62  # ferrite-core link.rs msg::DATA_WRITE
+DATA_STAMP = 2  # its data::STAMP
 HELLO = 0x01
 
 

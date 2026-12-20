@@ -83,6 +83,8 @@ export function within<T>(p: Promise<T>, ms: number, why: string): Promise<T> {
 
 /** How long a FINISH's restart may take to drop the device off USB before Console looks for it again. */
 export const GONE_MS = 5000;
+/** Ferrite's restart after the stamp: its device goes within this. */
+export const RESTART_MS = 8000;
 
 const STOPPED = "Stopped: the wait for the radio was cancelled. Start the step again when the radio is on.";
 /** How long the radio takes to come back as its bootloader after the restorer's FINISH (no reset). */
@@ -890,6 +892,22 @@ class Rm08Install {
   /** After a FINISH: the device the bootloader had is gone off USB (the radio restarts), up to GONE_MS, so the
    *  first look for the radio doesn't open the outgoing device a moment before it drops (Windows, Dec 20, 2026: each
    *  wait that began that way never ended). Unknown (a Touch panel, no list): no wait. */
+  /** Until the port says its device went (Ferrite's restart after the stamp), or `ms` pass. */
+  private restarted(port: ReportPort, ms: number): Promise<void> {
+    const t0 = performance.now();
+    return new Promise<void>((ok) => {
+      const timer = setTimeout(() => {
+        debugLog(`rm08 restart: the device still there after ${ms} ms`);
+        ok();
+      }, ms);
+      port.onClose = () => {
+        clearTimeout(timer);
+        debugLog(`rm08 restart: the device went after ${Math.round(performance.now() - t0)} ms`);
+        ok();
+      };
+    });
+  }
+
   private async gone() {
     const count = isTauri() ? nativeRm08s : webHidCount;
     if (rm08touch.used) return;
@@ -1266,6 +1284,10 @@ class Rm08Install {
       link.close();
     }
     const port = t.reports();
+    // The stamp restarts Ferrite: its device goes first. A wait started before that finds the old session still
+    // answering, then talks to a device that's gone (Windows, Dec 20, 2026: 'answered' 6 ms after the stamp, the
+    // device away and back 0.4 s later, the update held at 99% for good).
+    if (!this.ffw!.is_empty()) await this.restarted(port, RESTART_MS);
     await port.close().catch(() => {});
     this.again = port.reopen ? () => port.reopen!() : this.again;
     if (this.ffw!.is_empty()) return this.handBack(port);
@@ -1273,9 +1295,15 @@ class Rm08Install {
     const t2 = await this.powerOn("Ferrite with its parts", true);
     const l2 = new Link(t2);
     try {
-      await l2.open();
-      const h = await this.helloSoon(l2);
-      if (h.layouts && h.layouts.chip !== h.layouts.firmware) throw new Error(`Ferrite started with its data in layout ${h.layouts.chip}: open Finish the update.`);
+      await within(
+        (async () => {
+          await l2.open();
+          const h = await this.helloSoon(l2);
+          if (h.layouts && h.layouts.chip !== h.layouts.firmware) throw new Error(`Ferrite started with its data in layout ${h.layouts.chip}: open Finish the update.`);
+        })(),
+        30_000,
+        "Ferrite stopped answering after its restart: open Finish the update.",
+      );
     } finally {
       l2.close();
     }

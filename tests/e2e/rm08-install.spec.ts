@@ -310,6 +310,25 @@ test("rm08: a wait for the power key can be cancelled, and Finish the install is
   expect(fl).toEqual(["reader", "ferrite"]); // the parts only: no second flash
 });
 
+test("rm08: Ferrite answering on for a moment after the layout stamp doesn't hold the update at 99% (UPD-31.3)", async ({ page }, info) => {
+  // Windows, Dec 20, 2026: the wait after the stamp took the old session's handshake 6 ms after it, the device went
+  // and came back 0.4 s later, and the update sat on "Waiting for Ferrite with its parts" for good.
+  await open(page, "state-stamp.json", "ferrite", "firmware");
+  await page.getByRole("region", { name: "Ferrite update file" }).getByRole("button", { name: "Update Ferrite…" }).click();
+  await atStep(page, "update", 0);
+  const w = wiz(page);
+  await chooseFfw(page);
+  await nextStep(page);
+  await atStep(page, "update", 1);
+  const supply = w.getByLabel("The supply gives 13.8 V");
+  if (await supply.count()) await supply.check({ timeout: 5_000 }).catch(() => {});
+  await w.getByRole("button", { name: /^Update to Ferrite/ }).click();
+  await atStep(page, "update", 2, 120_000);
+  await expect(w.locator('[data-k="rm08-updated"]')).toBeVisible();
+  await shots(page, info, "rm08-stamp-late-done");
+  await expect(status(page)).toContainText("Connected: Bridge (RM-08 USB", { timeout: 30_000 });
+});
+
 test("rm08: a backup written by Ferrite's tools/rm08.py (.fbin) is read for Back to stock", async ({ page }) => {
   await open(page, "state.json", "stock", "restore");
   await page.getByRole("region", { name: "RM-08 back to stock" }).getByRole("button", { name: /Back to stock…$/ }).click();
