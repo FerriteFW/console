@@ -91,7 +91,9 @@ test("the lists' parts refused: another format, a newer version, the wrong shape
 });
 
 // docs/dev/codeplug-format.md (the docs checkout beside this one) shows the example: its blocks are the fixtures.
-const doc = new URL("../../../docs/dev/codeplug-format.md", import.meta.url);
+// DOCS names the checkout; else the current one, docs-098, before the old docs (stale since 0.9.8).
+const docsDirs = [process.env.DOCS && new URL(`file://${process.env.DOCS.replace(/\/?$/, "/")}`), new URL("../../../docs-098/", import.meta.url), new URL("../../../docs/", import.meta.url)];
+const doc = docsDirs.filter((d): d is URL => !!d).map((d) => new URL("dev/codeplug-format.md", d)).find((f) => existsSync(f)) ?? new URL("../../../docs/dev/codeplug-format.md", import.meta.url);
 test("the format doc shows the example as it is", { skip: !existsSync(doc) && "no docs checkout beside this one" }, () => {
   const text = readFileSync(doc, "utf8");
   for (const n of ["manifest.json", "channels.json", "presets.json", "aprs.json", "contacts.json", "quick.json", "waypoints.json", "dtmf.json"]) {
