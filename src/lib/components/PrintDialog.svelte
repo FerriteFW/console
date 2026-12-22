@@ -64,9 +64,9 @@
               <th class="name">Name</th>
               <th class="f">RX MHz</th>
               <th class="f">{compact ? "Shift / TX" : "Offset / TX"}</th>
-              <th>Tone</th>
-              {#if !compact}<th>Mode</th>{/if}
-              {#if power && !compact}<th>Power</th>{/if}
+              <th class="t">Tone</th>
+              {#if !compact}<th class="m">Mode</th>{/if}
+              {#if power && !compact}<th class="m">Power</th>{/if}
             </tr>
           </thead>
           <tbody>
@@ -76,9 +76,9 @@
                 <td class="name">{r.name}</td>
                 <td class="f">{r.rx}</td>
                 <td class="f">{r.tx}</td>
-                <td>{r.tone}</td>
-                {#if !compact}<td>{r.mode}</td>{/if}
-                {#if power && !compact}<td>{r.power}</td>{/if}
+                <td class="t">{r.tone}</td>
+                {#if !compact}<td class="m">{r.mode}</td>{/if}
+                {#if power && !compact}<td class="m">{r.power}</td>{/if}
               </tr>
             {/each}
           </tbody>
@@ -312,9 +312,27 @@
     padding: 1.5pt 4pt;
     white-space: nowrap;
   }
-  /* The name takes the spare width; the numbers stay together. */
-  .sheet .name {
-    width: 100%;
+  /* Fixed widths, so every zone's table lines up; the name takes the rest. */
+  .sheet table {
+    table-layout: fixed;
+  }
+  .sheet th,
+  .sheet td {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .sheet .n {
+    width: 3.2em;
+  }
+  .sheet .f {
+    width: 7em;
+  }
+  .sheet .t {
+    width: 8.5em;
+  }
+  .sheet .m {
+    width: 3.8em;
   }
   .sheet tr {
     break-inside: avoid;
