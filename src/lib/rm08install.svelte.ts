@@ -50,6 +50,7 @@ import { rm08Firmware } from "./rm08panel.svelte";
 import { updateRm08 } from "./rm08usb";
 import { appFetch } from "./appfetch";
 import { HidTransport, UsbOpenError, type ReportPort } from "./transport/hidpipe";
+import { findAgain, hello, keysPass, STOPPED, waitFor, WaitEnds, within } from "./rm08wait";
 import { FILTERS, WebHidPort, webHid } from "./transport/webhid";
 import { NativeHidPort, isTauri, nativeRm08s } from "./transport/native";
 import { sleep, type Transport } from "./transport/types";
@@ -63,43 +64,22 @@ type Manifest = { ferrite?: Release; rm08_reader?: Release; rm08_restorer?: Rele
 /** How long Console waits for the owner to switch the radio on after a FINISH or the stamp. */
 /** How long Console waits for the owner (the power key, EXIT + BAND): a step the owner takes, not a fault, so long. */
 export const POWER_MS = 60 * 60_000;
+/** The wait for the bootloader by EXIT + BAND: the owner switches the radio off and on with two keys held, a
+ *  minute's job; after this the wait ends and says what to do. */
+export const KEYS_MS = 10 * 60_000;
 
-/** `p`, or `why` as the error after `ms` (a native call on a device that went away may never settle). */
-export function within<T>(p: Promise<T>, ms: number, why: string): Promise<T> {
-  return new Promise<T>((ok, no) => {
-    const timer = setTimeout(() => no(new Error(why)), ms);
-    p.then(
-      (v) => {
-        clearTimeout(timer);
-        ok(v);
-      },
-      (e) => {
-        clearTimeout(timer);
-        no(e);
-      },
-    );
-  });
-}
+export { within };
 
 /** How long a FINISH's restart may take to drop the device off USB before Console looks for it again. */
 export const GONE_MS = 5000;
 /** Ferrite's restart after the stamp: its device goes within this. */
 export const RESTART_MS = 8000;
 
-const STOPPED = "Stopped: the wait for the radio was cancelled. Start the step again when the radio is on.";
 const STOPPED_WRITE = "Stopped: cancelled while your backup was being written back. Nothing is lost: start Back to stock again and Console writes it again from the start.";
 /** How long the radio takes to come back as its bootloader after the restorer's FINISH (no reset): after this the
  *  owner is asked to switch it off and on (the restorer starts again and is handed over again). */
 const BOOT_BACK_MS = 20_000;
 
-/** A wait's pass that ends the wait with this error (the radio answered as something it shouldn't be now). */
-class WaitEnds extends Error {
-  readonly inner: Error;
-  constructor(inner: Error) {
-    super(inner.message);
-    this.inner = inner;
-  }
-}
 const MCU_BASE = 0x0800_0000;
 const MCU_CHUNK = 0x1_0000;
 /** The language region (layout 3's LANGUAGES): its first 32 bytes say which pack the radio holds. */
@@ -696,48 +676,25 @@ class Rm08Install {
     return p;
   }
 
-  /** The RM-08 on stock: the owner switches it off, then on with EXIT and BAND held; Console waits for a device that
-   *  doesn't answer the handshake (the bootloader) and hands its port over. */
+  /** The RM-08 on stock: the owner switches it off, then on with EXIT and BAND held; Console waits (waitLoop: Cancel,
+   *  each pass's reason in the debug file, the open, handshake and close time limits) for a device that answers as
+   *  the bootloader and hands its port over. Stock's device, switched off, may never finish an open (Windows, Dec
+   *  21, 2026): the open's time limit looks past it. */
   private async bootloaderByKeys(open: () => Promise<ReportPort>): Promise<ReportPort> {
     radio.usbFound = null;
     radio.error = "";
+    this.again = open;
     this.prompt =
       "The radio runs its stock firmware, which can't hand over to the bootloader by itself. Switch the radio off. Then hold EXIT and BAND on the front panel, switch it on, and keep holding both until Console says it found the bootloader.";
-    this.message = "Waiting for the bootloader (EXIT + BAND at power-on)…";
-    const end = performance.now() + POWER_MS;
-    let next = open; // the device as its last opening found it (it comes back as a new device after each start)
+    const mute = { n: 0 };
     try {
-      while (performance.now() < end) {
-        let p: ReportPort;
-        try {
-          p = await next();
-        } catch {
-          await sleep(500); // off, or not back on USB yet
-          continue;
-        }
-        let t: HidTransport | null = null;
-        try {
-          t = await HidTransport.open(p);
-        } catch (e) {
-          if (!(e instanceof UsbOpenError)) {
-            await sleep(500); // the device went while Console asked (the owner switched it off)
-            continue;
-          }
-          if (e.reopen) next = e.reopen;
-          if (e.firmware === "silent") {
-            this.prompt = "";
-            this.lines.push("The bootloader is waiting (EXIT + BAND at power-on): you can let go of the keys.");
-            const port = await next();
-            this.again = port.reopen ? () => port.reopen!() : next;
-            return port;
-          }
-          await sleep(1500); // still on stock: the owner hasn't switched it off yet
-          continue;
-        }
-        await t.close().catch(() => {});
-        throw new Error("Ferrite answered on USB, not the bootloader: start again from the Firmware page.");
-      }
-      throw new Error(`The bootloader didn't come in ${POWER_MS / 60_000} minutes. Switch the radio off, hold EXIT and BAND, switch it on, then start again.`);
+      const got = await this.waitLoop("the bootloader (EXIT + BAND at power-on)", KEYS_MS, (p) => keysPass(p, mute), {
+        timeout: `The bootloader didn't come in ${KEYS_MS / 60_000} minutes. Switch the radio off, hold EXIT and BAND, switch it on, then start again.`,
+      });
+      this.prompt = "";
+      this.lines.push("The bootloader is waiting (EXIT + BAND at power-on): you can let go of the keys.");
+      this.again = got.port.reopen ? () => got.port.reopen!() : got.open;
+      return got.port;
     } finally {
       this.prompt = "";
     }
@@ -872,40 +829,10 @@ class Rm08Install {
         return WebHidPort.from(hid, all[0]);
       };
     }
-    const end = performance.now() + ms;
-    let last: unknown = new Error("The radio didn't come back on USB.");
-    while (performance.now() < end) {
-      if (this.stopAsked) throw new Error(STOPPED);
-      try {
-        // an opening of a device that went meanwhile (stock's start shows the device, drops it a second later and
-        // shows it again) may never settle: each try has 5 s; one that finishes after that is closed, never kept
-        // (the shell's connection number keeps it off the next one's device)
-        const again = this.again;
-        let late = false;
-        const p = await within(
-          again().then((p) => {
-            if (late) {
-              debugLog("rm08 reopen: an open given up on finished late: closed");
-              void p.close().catch(() => {});
-            }
-            return p;
-          }),
-          5000,
-          "The RM-08's USB device didn't open.",
-        ).catch((e) => {
-          late = true;
-          throw e;
-        });
-        // the next find starts from this device: the one just gone is never taken again
-        if (p.reopen) this.again = () => p.reopen!();
-        return p;
-      } catch (e) {
-        if (String(e) !== String(last)) debugLog(`rm08 reopen: ${(e as Error).message}`);
-        last = e;
-        await sleep(500);
-      }
-    }
-    throw last;
+    const p = await findAgain(this.again, ms, () => this.stopAsked, debugLog);
+    // the next find starts from this device: the one just gone is never taken again
+    if (p.reopen) this.again = () => p.reopen!();
+    return p;
   }
 
   /** One wait for the radio (install's and Back to stock's): pass after pass, the device found again (`reopen`) and
@@ -921,53 +848,21 @@ class Rm08Install {
   ): Promise<T> {
     this.message = `Waiting for ${what}…`;
     this.waiting = true;
-    const end = performance.now() + ms;
-    // every pass's reason in the debug file (once each until it changes): a wait that doesn't end says why
-    let said = "";
-    const why = (s: string) => {
-      if (s !== said) debugLog(`rm08 wait for ${what}: ${s}`);
-      said = s;
-    };
     try {
-      while (performance.now() < end) {
-        if (this.stopAsked) throw new Error(STOPPED);
-        const got = opts.tick?.() ?? null;
-        if (got && "value" in got) {
-          why("ended by the owner");
-          return got.value;
-        }
-        let p: ReportPort;
-        if (got) {
-          p = got.port;
-          if (p.reopen) this.again = () => p.reopen!();
-        } else {
-          try {
-            // a few seconds a look, so Cancel and the owner's buttons are taken between looks
-            p = await this.reopen(Math.max(1000, Math.min(5000, end - performance.now())));
-          } catch (e) {
-            if (this.stopAsked || performance.now() >= end) throw e;
-            why(`not found: ${(e as Error).message}`);
-            await sleep(500);
-            continue;
-          }
-        }
-        try {
-          const v = await pass(p);
-          why("answered");
-          return v;
-        } catch (e) {
-          if (e instanceof WaitEnds) {
-            why(`ended: ${e.message}`);
-            throw e.inner;
-          }
-          // The device that went with the restart (the browser hasn't dropped it yet: "Failed to write the
-          // report"), off, or not up yet: try again.
-          why(`opened, then: ${(e as Error).message}`);
-          await within(p.close(), 3000, "close").catch(() => {});
-          await sleep(500);
-        }
-      }
-      throw new Error(opts.timeout ?? `The radio didn't start ${what} in ${Math.round(ms / 60_000)} minutes. Switch it on, then start again.`);
+      return await waitFor(what, ms, pass, {
+        find: (n) => this.reopen(n),
+        stopped: () => this.stopAsked,
+        log: debugLog,
+        timeout: opts.timeout,
+        tick: opts.tick
+          ? () => {
+              const got = opts.tick!();
+              // a port the owner picked: the next find starts from it
+              if (got && "port" in got && got.port.reopen) this.again = () => got.port.reopen!();
+              return got;
+            }
+          : undefined,
+      });
     } finally {
       this.waiting = false;
     }
@@ -975,7 +870,7 @@ class Rm08Install {
 
   /** The handshake on a found device, at most 8 s (a device on its way off USB may never answer). */
   private hello(p: ReportPort): Promise<HidTransport> {
-    return within(HidTransport.open(p), 8000, "no answer to the handshake in 8 s");
+    return hello(p);
   }
 
   /** After a FINISH (or the stamp): the owner switches the radio on; Console waits until `what` answers the

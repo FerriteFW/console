@@ -60,6 +60,10 @@ export class FakeRm08 {
   /** Delay before each reply (ms). */
   delay = 0;
   ports: FakePort[] = [];
+  /** Switched off by the owner (switchOff): not on USB. With `offHangs`, an open meanwhile never settles, as stock's
+   *  device's did on Windows once the owner switched it off for EXIT + BAND (Dec 21, 2026, console#247). */
+  off = false;
+  offHangs = false;
 
   constructor(mode: Mode) {
     this.mode = mode;
@@ -169,6 +173,23 @@ export class FakeRm08 {
     } else this.reply(f.cmd, 0xe3);
   }
 
+  /** The owner switches the radio off: its device goes. */
+  switchOff() {
+    this.off = true;
+    const p = this.ports[this.ports.length - 1];
+    if (p && !p.gone) {
+      p.gone = true;
+      p.onClose("switched off");
+    }
+  }
+
+  /** The owner switches it on again as `mode` (EXIT + BAND held: "bootloader"). */
+  switchOn(mode: Mode) {
+    this.mode = mode;
+    this.state = 0;
+    this.off = false;
+  }
+
   /** The radio restarts: the open port goes away, the device comes back as `mode`. */
   private restartAs(mode: Mode) {
     const p = this.ports[this.ports.length - 1];
@@ -205,7 +226,8 @@ export class FakePort implements ReportPort {
   async close() {
     this.closed = true;
   }
-  async reopen(): Promise<FakePort> {
-    return this.dev.port();
+  reopen(): Promise<FakePort> {
+    if (this.dev.off) return this.dev.offHangs ? new Promise<FakePort>(() => {}) : Promise.reject(new Error("not on USB"));
+    return Promise.resolve(this.dev.port());
   }
 }
