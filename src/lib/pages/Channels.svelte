@@ -16,6 +16,7 @@
   import { route } from "../route.svelte";
   import WriteDialog from "../components/WriteDialog.svelte";
   import ImportDialog from "../components/ImportDialog.svelte";
+  import PrintDialog from "../components/PrintDialog.svelte";
   import LibraryDialog from "../components/library/LibraryDialog.svelte";
   import { library } from "../library.svelte";
   import { channels } from "../channels.svelte";
@@ -62,6 +63,8 @@
   let chirpInput: HTMLInputElement;
   let fileInput: HTMLInputElement;
   let menuOpen = $state(false);
+  /** The print view (console#243, #49). */
+  let printOpen = $state(false);
   /** The row in the side panel, by number. */
   let activeN = $state<number | null>(null);
   /** Rows ticked for the bulk bar, by number. */
@@ -423,7 +426,7 @@
   function keydown(e: KeyboardEvent) {
     const el = e.target as HTMLElement;
     const typing = el.closest("input:not([type=checkbox]), select, textarea, [contenteditable]");
-    const dialogUp = library.open || !!channels.write || !!channels.imported || !!ask || !!moveAsk;
+    const dialogUp = library.open || !!channels.write || !!channels.imported || !!ask || !!moveAsk || printOpen;
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z" && !typing && !dialogUp && channels.history.length) {
       e.preventDefault();
       undo();
@@ -516,6 +519,7 @@
           </div>
         {/if}
       </div>
+      <button class="btn" disabled={!t.channels.length} onclick={() => ((menuOpen = false), (printOpen = true))} title="A list of the channels by zone, to print and take along">Print…</button>
       <button class="btn quiet" disabled={!channels.history.length || busy} onclick={undo} title="Undo the last edit (Ctrl+Z, ⌘Z on a Mac)">↶ Undo</button>
     </div>
     {#if tab === "channels" && t.channels.length}
@@ -858,6 +862,7 @@
 
 <WriteDialog />
 <ImportDialog />
+{#if printOpen}<PrintDialog set={t} onclose={() => (printOpen = false)} />{/if}
 <LibraryDialog />
 
 <style>

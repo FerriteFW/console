@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The main window: core events and the app's own transport commands (allowed by default as app commands); the updater's check, install and restart (UPD-26).",
+  "description": "The main window: core events and the app's own transport commands (allowed by default as app commands); the updater's check, install and restart (UPD-26); the webview's print, which Tauri's window.print calls on macOS (console#243).",
   "windows": ["main"],
-  "permissions": ["core:default", "updater:default", "process:allow-restart"]
+  "permissions": ["core:default", "updater:default", "process:allow-restart", "core:webview:allow-print"]
 }
