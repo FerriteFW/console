@@ -44,9 +44,6 @@ const dmg = put(one(new RegExp(`_${version}_.*\\.dmg$`), "the .dmg"), `Ferrite-C
 const appimage = put(one(new RegExp(`_${version}_.*\\.AppImage$`), "the AppImage"), `Ferrite-Console-${version}-linux-x86_64.AppImage`);
 const rpm = put(one(new RegExp(`-${version}-.*\\.rpm$`), "the .rpm"), `Ferrite-Console-${version}-linux-x86_64.rpm`);
 const exe = put(one(/portable\.exe$/, "the portable .exe"), `Ferrite-Console-${version}-windows-x64-portable.exe`);
-// console#231: the NSIS installer too, which fetches Microsoft's WebView2 runtime when the PC lacks it (Edge removed,
-// LTSC); the portable .exe can only say it's missing.
-const setup = put(one(new RegExp(`_${version}_x64-setup\\.exe$`), "the Windows installer"), `Ferrite-Console-${version}-windows-x64-setup.exe`);
 const app = put(one(/\.app\.tar\.gz$/, "the macOS update bundle"), `Ferrite-Console-${version}-macos-universal.app.tar.gz`);
 const sig = (f) => readFileSync(join(from, f), "utf8").trim();
 const appSig = sig(one(/\.app\.tar\.gz\.sig$/, "its signature"));
@@ -109,4 +106,4 @@ if (ffw) {
   };
   writeFileSync(join(out, "feed.json"), JSON.stringify(feed, null, 1) + "\n");
 }
-console.log([dmg, appimage, rpm, exe, setup, app, "latest.json", ...(ffw ? ["feed.json"] : [])].join("\n"));
+console.log([dmg, appimage, rpm, exe, app, "latest.json", ...(ffw ? ["feed.json"] : [])].join("\n"));
