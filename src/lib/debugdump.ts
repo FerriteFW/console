@@ -3,7 +3,8 @@
 // link's requests with their answers and times, timeouts, resyncs, the write's steps and a read back's differences,
 // errors and presses). No PIN, no file contents: the radio's ID, callsign and the table's counts only. Connected, it
 // also asks the radio about itself (LINK-19.6: the flash chip, the store's mount, calibration, the chips, the counts)
-// and for its readback (LINK-19), so a report says what the radio was doing as well as what Console saw.
+// and for its readback with the screen as drawn (LINK-19.5: from 0.9.19 the radio sends a screen's rows no other way),
+// so a report says what the radio was doing as well as what Console saw.
 import { channels } from "./channels.svelte";
 import { CONSOLE_VERSION } from "./codeplug.svelte";
 import { debugLines, debugLog, debugPrevious } from "./debuglog";
@@ -40,7 +41,7 @@ export async function radioReport(): Promise<string[]> {
       return [`-- ${label}: ${old ? "not in this firmware (0.9.5 and later)" : (e as Error).message}`];
     }
   };
-  return [...(await ask(4, "the radio on itself (ui radio)")), ...(await ask(0, "the readback (ui)"))];
+  return [...(await ask(4, "the radio on itself (ui radio)")), ...(await ask(3, "the readback, the screen as drawn (ui)"))];
 }
 
 /** The report's text; `report` is [`radioReport`]'s lines (left out: not asked). */

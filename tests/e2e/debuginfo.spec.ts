@@ -10,6 +10,8 @@ test("debug info: version, connection, the link's log", async ({ page }) => {
   await connect(page);
   await page.getByRole("toolbar", { name: "Channels" }).getByRole("button", { name: "Read from radio" }).click();
   await expect.poll(() => page.evaluate(() => !!(window as any).ferrite.channels.base), { timeout: 30_000 }).toBe(true);
+  // off home (which keeps its cards): a menu, whose rows a radio from 0.9.19 sends only as drawn (ferrite#764)
+  await page.evaluate(() => (window as any).ferrite.radio.connectedLink.key("MENU"));
   await page.goto(page.url().replace(/#.*$/, "#/about"));
   const dl = page.waitForEvent("download");
   await page.getByRole("button", { name: "Save debug info…" }).click();
@@ -30,7 +32,8 @@ test("debug info: version, connection, the link's log", async ({ page }) => {
   expect(radioPart).toContain("-- the radio on itself (ui radio)");
   expect(radioPart).toMatch(/^flash id=0x[0-9a-f]+ mb=\d+ store=mounted /m);
   expect(radioPart).toMatch(/^data channels=\d+ zones=\d+ /m);
-  expect(radioPart).toContain("-- the readback (ui)");
+  expect(radioPart).toContain("-- the readback, the screen as drawn (ui)");
+  expect(radioPart).toMatch(/^t \d+,\d+,/m); // LINK-19.5
   expect(radioPart).toMatch(/^bar lock=/m);
   await expect(page.getByRole("status").filter({ hasText: /Saving as ferrite-console-debug-.* — check your browser.s downloads/ })).toBeVisible();
 });

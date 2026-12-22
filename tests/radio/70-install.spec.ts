@@ -20,6 +20,10 @@ test("install from stock: back up the whole radio, save it, install Ferrite", as
   await noSaveDialog(page); // the backup is saved as a download the test keeps
   await page.goto(`/?bridge=${encodeURIComponent(process.env.FERRITE_E2E_BRIDGE!)}#install`);
   const wizard = page.getByRole("dialog", { name: "Install Ferrite" });
+  // A Console with the RM-08 in it asks which radio first; the public one has only this card.
+  const pick = page.locator('[data-k="radio-pick"] [data-k="radio-card"][data-slug="rt950"]');
+  await pick.or(wizard.getByRole("heading", { name: "Install Ferrite" })).first().waitFor();
+  if (await pick.isVisible()) await pick.click();
   await expect(wizard.getByRole("heading", { name: "Install Ferrite" })).toBeVisible();
   await allowUnsigned(page);
   await page.getByLabel("Ferrite file").setInputFiles(image); // the Install tab's Advanced: a file, not the bundled release
