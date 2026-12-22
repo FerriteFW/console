@@ -81,7 +81,7 @@ FIRMWARE="RELEASE.ffw READER.btf RESTORER.btf" tools/desktop-build.sh release --
   `release-notes/X.Y.Z.md` (`--notes DIR`, default `../docs/release-notes`): write the release's notes first.
   Each flavour's file: `--flavour xl=ferrite-xl-tx.ffw` (repeatable): it goes beside the release as
   `ferrite-xl-X.Y.Z.ffw` (upload it to the site's `src/releases/` too) and into the feed's `ferrite.flavours`.
-- Out: `target/desktop/`. A release ships the `.dmg`, the `.AppImage` and the Windows portable `.exe` and `setup.exe` (NSIS; it installs the WebView2 runtime when the PC lacks it, `bundle.windows.webviewInstallMode`, console#231).
+- Out: `target/desktop/`. A release ships the `.dmg`, the `.AppImage` and the Windows portable `.exe` (no installer).
 - The Mac build is signed with the team's Developer ID and notarized: it needs the "Developer ID Application" certificate in the keychain and the notarization profile `FerriteConsole` (`xcrun notarytool store-credentials FerriteConsole --team-id TEAM --apple-id APPLE_ID`, once). `UNSIGNED=1` builds without. The Linux and Windows builds aren't signed.
 
 ## The RM-08 over USB
