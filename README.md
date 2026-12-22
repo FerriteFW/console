@@ -12,7 +12,7 @@ The companion app for [Ferrite](https://github.com/FerriteFW/ferrite), the free 
 1. **Download** from the [Releases page](https://github.com/FerriteFW/console/releases):
    - **macOS** (Apple silicon and Intel): the `.dmg`, signed and notarized.
    - **Linux:** the `.AppImage`. Make it executable (`chmod +x`), then run it. For the cable, your user needs to be in the `dialout` group.
-   - **Windows 10 and 11:** the portable `.exe`. No installer: run it from anywhere.
+   - **Windows 10 and 11:** the portable `.exe` (no installer: run it from anywhere), or the `setup.exe` installer. Console needs Microsoft's WebView2 runtime, which Windows ships but debloat scripts that remove Edge, LTSC editions and some managed PCs lack: the installer fetches it when it's missing, and the portable `.exe` says so and links to [Microsoft's download](https://developer.microsoft.com/microsoft-edge/webview2/). Or use the [web Console](https://console.ferritefw.dev) in Chrome or Edge.
 2. **Connect** the radio by its programming cable, or by Bluetooth once Ferrite is on it.
 3. **Install Ferrite** from the Install page. It backs up the whole radio first, then installs the Ferrite release built into the app.
 

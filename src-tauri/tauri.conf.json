@@ -31,6 +31,7 @@
     "targets": "all",
     "category": "Utility",
     "macOS": { "entitlements": "Entitlements.plist" },
+    "windows": { "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true } },
     "shortDescription": "Live view and remote keys for Ferrite radios",
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
     "fileAssociations": [
