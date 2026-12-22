@@ -30,7 +30,7 @@ import { radio } from "./radio.svelte";
 import { radioPlace } from "./radioplace";
 import { library } from "./library.svelte";
 import { sites } from "./sites.svelte";
-import { merged, picked, toggle } from "./satpicks";
+import { keepStarting, merged, picked, toggle } from "./satpicks";
 
 const AUTO_KEY = "satsAutoSync";
 const CLOCK_KEY = "clockOnConnect";
@@ -287,10 +287,8 @@ class Satellites {
       const h = held.get(r.id);
       if (mine.has(r.id)) {
         // SAT-26: a custom satellite as typed (never refreshed from the file), with the starting flags the radio held
-        // (the link record's byte 1)
-        const rec = new Uint8Array(r.record);
-        if (h) rec[1] = h.record[1];
-        return rec;
+        // (the link record's byte 1), its SSTV bits as typed
+        return keepStarting(r.record, h?.record);
       }
       return h ? satsRefresh(this.fileText, [new Uint8Array(h.record)])[0] : new Uint8Array(r.record);
     });
