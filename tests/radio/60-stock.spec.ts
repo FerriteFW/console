@@ -20,7 +20,7 @@ test("back to stock: the radio's backup and stock's firmware, the radio's ID typ
   await page.getByRole("button", { name: "Look around without a radio" }).click();
   const back = page.getByRole("region", { name: "Back to stock", exact: true });
   // A Console with the RM-08 in it asks which radio first; the public one has only this card.
-  const pick = page.getByRole("button", { name: /^RT-950 Pro/ });
+  const pick = page.locator('[data-k="radio-pick"] [data-k="radio-card"][data-slug="rt950"]');
   await pick.or(back.getByRole("button", { name: "Bridge" })).first().waitFor();
   if (await pick.isVisible()) await pick.click();
   await back.getByRole("button", { name: "Bridge" }).click();

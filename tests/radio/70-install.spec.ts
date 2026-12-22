@@ -21,7 +21,7 @@ test("install from stock: back up the whole radio, save it, install Ferrite", as
   await page.goto(`/?bridge=${encodeURIComponent(process.env.FERRITE_E2E_BRIDGE!)}#install`);
   const wizard = page.getByRole("dialog", { name: "Install Ferrite" });
   // A Console with the RM-08 in it asks which radio first; the public one has only this card.
-  const pick = page.getByRole("button", { name: /^RT-950 Pro/ });
+  const pick = page.locator('[data-k="radio-pick"] [data-k="radio-card"][data-slug="rt950"]');
   await pick.or(wizard.getByRole("heading", { name: "Install Ferrite" })).first().waitFor();
   if (await pick.isVisible()) await pick.click();
   await expect(wizard.getByRole("heading", { name: "Install Ferrite" })).toBeVisible();
