@@ -66,7 +66,7 @@
               <th class="f">{compact ? "Shift / TX" : "Offset / TX"}</th>
               <th class="t">Tone</th>
               {#if !compact}<th class="m">Mode</th>{/if}
-              {#if power && !compact}<th class="m">Power</th>{/if}
+              {#if power && !compact}<th class="p">Power</th>{/if}
             </tr>
           </thead>
           <tbody>
@@ -78,7 +78,7 @@
                 <td class="f">{r.tx}</td>
                 <td class="t">{r.tone}</td>
                 {#if !compact}<td class="m">{r.mode}</td>{/if}
-                {#if power && !compact}<td class="m">{r.power}</td>{/if}
+                {#if power && !compact}<td class="p">{r.power}</td>{/if}
               </tr>
             {/each}
           </tbody>
@@ -334,6 +334,10 @@
   .sheet .m {
     width: 3.8em;
   }
+  /* "Power" in the header's bold is wider than "NFM": its own width, so it isn't cut to "Po…". */
+  .sheet .p {
+    width: 4.8em;
+  }
   .sheet tr {
     break-inside: avoid;
   }
@@ -350,6 +354,10 @@
   }
   .sheet.compact header {
     column-span: all;
+  }
+  /* A zone that fits stays in one column: no rows alone at the top of the next without their zone's name. */
+  .sheet.compact section {
+    break-inside: avoid;
   }
   .sheet.compact h1 {
     font-size: 10pt;
