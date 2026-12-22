@@ -19,6 +19,10 @@ test("back to stock: the radio's backup and stock's firmware, the radio's ID typ
   await page.goto(`/?bridge=${encodeURIComponent(process.env.FERRITE_E2E_BRIDGE!)}#/restore`);
   await page.getByRole("button", { name: "Look around without a radio" }).click();
   const back = page.getByRole("region", { name: "Back to stock", exact: true });
+  // A Console with the RM-08 in it asks which radio first; the public one has only this card.
+  const pick = page.getByRole("button", { name: /^RT-950 Pro/ });
+  await pick.or(back.getByRole("button", { name: "Bridge" })).first().waitFor();
+  if (await pick.isVisible()) await pick.click();
   await back.getByRole("button", { name: "Bridge" }).click();
   await expect(page.locator('[data-k="port"]')).toContainText("Bridge");
   await allowUnsigned(page); // the development build's restorer is local and unsigned (UPD-27)
