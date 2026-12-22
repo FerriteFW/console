@@ -282,3 +282,34 @@ test("SAT-26, SAT-27: your own satellite from a TLE, picks kept, and the sync wr
   await expect.poll(async () => (await held(page))?.map((s) => s.id).sort((a, b) => a - b), { timeout: long }).toEqual([25544, 26931, 27607, 61781]);
   expect((await held(page))!.find((s) => s.id === 27607)!.short).toBe("MY SO-50");
 });
+
+test("SAT-26, SAT-14.1 (console#241): a custom transmitter marked SSTV writes its SSTV bit, also over one the radio holds", async ({ page }) => {
+  await serveSats(page, () => file("2026-10-31"));
+  await openConsole(page, "satellites");
+  await expect(listRows(page)).toHaveCount(5);
+  // the held record's flags byte (the link record's byte 1)
+  const flags = () =>
+    state(page, (f: any) => (f.satellites.held as { id: number; record: number[] }[] | null)?.find((s) => s.id === 99901)?.record[1] ?? null);
+  // added as a plain receive-only FM transmitter and written: no SSTV bit
+  await page.getByRole("button", { name: "Add your own satellite" }).click();
+  const form = page.getByRole("region", { name: "Your satellite" });
+  await form.getByLabel("TLE").fill(tleFor("SSTVSAT", 99901));
+  await form.getByLabel("Downlink 1").fill("437.100");
+  await form.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(page.locator('[data-k="custom-note"]')).toContainText("Added your satellite.");
+  await ready(page);
+  await write(page, 6);
+  await expect.poll(() => flags(), { timeout: long }).toBe(0);
+  // Edit: SSTV refuses an uplink, then the mode alone sets the bit, though the radio holds the old flags byte
+  const mine = listRows(page).filter({ hasText: "SSTVSAT" });
+  await mine.getByRole("button", { name: "Edit" }).click();
+  await form.getByLabel("Mode 1").selectOption("SSTV");
+  await form.getByLabel("Uplink 1").fill("145.850");
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(form.locator('[data-k="custom-error"]')).toContainText("SSTV is receive only");
+  await form.getByLabel("Uplink 1").fill("");
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(form).toBeHidden();
+  await write(page, 6);
+  await expect.poll(() => flags(), { timeout: long }).toBe(0x04);
+});
