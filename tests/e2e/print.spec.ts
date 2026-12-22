@@ -86,6 +86,11 @@ test("Print… shows the channels by zone, picks zones, the pocket card, and ope
   expect(s.map((x) => x.zone)).toEqual(["1 Repeaters"]);
   expect(s[0].head.at(-1)).toBe("Power");
   await expect(preview(p).locator("header")).toContainText("2 channels");
+  // On paper no header is cut short ("Power" was cut to "Po…" in the Mode column's width).
+  await p.emulateMedia({ media: "print" });
+  const cut = await p.locator(".sheet th").evaluateAll((ths) => ths.filter((th) => th.scrollWidth > th.clientWidth).map((th) => th.textContent));
+  expect(cut).toEqual([]);
+  await p.emulateMedia({ media: "screen" });
 
   // The pocket card: no mode or power.
   await dialog(p).getByRole("checkbox", { name: /Pocket card/ }).check();
