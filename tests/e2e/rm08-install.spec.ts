@@ -23,6 +23,11 @@ let b: Bridges | null = null;
 let statePath = "";
 
 test.beforeAll(() => {
+  // The tests run against the last build (playwright's webServer is `vite preview` of dist/), whose firmware/ comes
+  // from public/firmware/ (git-ignored) at build time. Without it the preview serves index.html for
+  // firmware/manifest.json, and the tests that want the bundled reader and restorer fail far from the cause.
+  if (!existsSync(join(root, "dist/firmware/manifest.json")))
+    throw new Error("dist/firmware/manifest.json is missing: copy the firmware bundle into public/firmware/ (scripts/bundle-firmware.mjs, or from another checkout), then build again (npm run e2e, or VITE_DEV_TOOLS=1 vite build).");
   dir = mkdtempSync(join(tmpdir(), "ferrite-rm08-"));
   const r = spawnSync("python3", [join(root, "tests/e2e/rm08files.py"), dir], { encoding: "utf8", env: { ...process.env, FERRITE_DIR: ferriteDir } });
   if (r.status !== 0) throw new Error(`rm08files.py: ${r.stderr}`);
@@ -113,6 +118,7 @@ async function chooseFfw(page: Page, scope = wiz(page)) {
   await expect(scope.locator('[data-k="rm08-ffw-summary"]')).toContainText("RT-950 Pro and RM-08");
 }
 
+const flashedIn = (name: string) => (existsSync(join(dir, name)) ? json(name) : []).map((r: { flashed?: string }) => r.flashed).filter(Boolean);
 const flashed = () => (existsSync(join(dir, "state.rm08.json")) ? json("state.rm08.json") : []).map((r: { flashed?: string }) => r.flashed).filter(Boolean);
 
 test("rm08: backup, install (English built in), update, back to stock", async ({ page }, info) => {
@@ -334,7 +340,8 @@ test("rm08: Ferrite answering on for a moment after the layout stamp doesn't hol
 async function noBundledRestorer(page: Page) {
   await page.route("**/firmware/manifest.json", async (route) => {
     const r = await route.fetch();
-    const m = r.ok() ? await r.json() : {};
+    // the preview's index.html when this build has no firmware bundle: no bundled restorer either
+    const m = r.ok() && (r.headers()["content-type"] ?? "").includes("json") ? await r.json() : {};
     delete m.rm08_restorer;
     await route.fulfill({ response: r, json: m });
   });
@@ -432,6 +439,69 @@ test("rm08: Back to stock: Cancel while waiting for the bootloader, Console rest
   const fl = json("state-resume.rm08.json").map((x: { flashed?: string }) => x.flashed).filter(Boolean);
   expect(fl).toEqual(["restorer", "stock"]); // the backup written back once: no second restorer
   expect(await restoreAt(again)).toBeNull();
+});
+
+/** As WebHID on Windows (console#247): an open of a device that isn't on USB (stock switched off for EXIT + BAND)
+ *  never settles, instead of the bridge's refusal. Every port the radio's found stock device leads to (its reopen,
+ *  and theirs) is wrapped; window.__hung counts the opens left hanging. */
+async function opensHangWhileOff(page: Page) {
+  await page.evaluate(() => {
+    const w = window as any;
+    w.__hung = 0;
+    const wrap = (open: () => Promise<any>) => () =>
+      open().then(
+        (p) => {
+          const re = p.reopen?.bind(p);
+          if (re) p.reopen = wrap(re);
+          return p;
+        },
+        (e) => {
+          if (!/isn't on USB/.test(String(e?.message))) throw e;
+          w.__hung++;
+          return new Promise(() => {});
+        },
+      );
+    const r = w.ferrite.radio;
+    r.usbFound.open = wrap(r.usbFound.open);
+  });
+}
+
+test("rm08: Install from stock: the stock device's opens never settle once it's switched off for EXIT + BAND; Console finds the bootloader (console#247)", async ({ page }, info) => {
+  await open(page, "state-keysoff.json", "stock", "install");
+  await startInstall(page);
+  await opensHangWhileOff(page);
+  const prompt = await startBackup(page, info, "rm08-keysoff");
+  await expect(prompt).toContainText("EXIT and BAND");
+  // the wait has Cancel, like every other wait
+  await expect(wiz(page).locator('[data-k="rm08-cancel-wait"]')).toBeVisible();
+  writeFileSync(`${statePath}.keys`, ""); // the owner switches it off; on with EXIT + BAND held 12 s later
+  await expect.poll(() => page.evaluate(() => (window as any).__hung), { timeout: 30_000 }).toBeGreaterThan(0);
+  await expect(prompt).toContainText("until the boot screen shows: it starts the reader", { timeout: 120_000 });
+  await expect(wiz(page).locator('[data-k="rm08-line"]').filter({ hasText: "you can let go of the keys" })).toHaveCount(1);
+  // each pass's reason in the debug file: the open that never finished, given up on
+  const dbg: string[] = await page.evaluate(() => (window as any).ferrite.debugLines());
+  expect(dbg.some((l) => l.includes("rm08 wait for the bootloader (EXIT + BAND at power-on)"))).toBe(true);
+  expect(dbg.some((l) => l.includes("didn't open"))).toBe(true);
+  await atStep(page, "install", 2, 240_000);
+  await expect(wiz(page).locator('[data-k="rm08-backup"]')).toContainText("R28JM FS305");
+  await shots(page, info, "rm08-keysoff-backed-up");
+  expect(flashedIn("state-keysoff.rm08.json")).toEqual(["reader"]);
+});
+
+test("rm08: Install from stock: Cancel on the EXIT + BAND page stops the wait, even while an open never settles (console#247)", async ({ page }, info) => {
+  await open(page, "state-keyscancel.json", "stock", "install");
+  await startInstall(page);
+  await opensHangWhileOff(page);
+  const prompt = await startBackup(page, info, "rm08-keyscancel");
+  await expect(prompt).toContainText("EXIT and BAND");
+  writeFileSync(`${statePath}.keys`, ""); // switched off: each open meanwhile hangs
+  await expect.poll(() => page.evaluate(() => (window as any).__hung), { timeout: 30_000 }).toBeGreaterThan(0);
+  await shots(page, info, "rm08-keyscancel-waiting");
+  await wiz(page).locator('[data-k="rm08-cancel-wait"]').click();
+  await expect(wiz(page).locator('[data-k="rm08-error"]')).toContainText("Stopped", { timeout: 15_000 });
+  await expect(page.locator('[data-k="rm08-power"]')).toHaveCount(0);
+  await expect(wiz(page).getByRole("button", { name: "Try again", exact: true })).toBeEnabled();
+  expect(flashedIn("state-keyscancel.rm08.json")).toEqual([]);
 });
 
 test("rm08: Back to stock with the restorer bundled shows no restorer picker", async ({ page }) => {

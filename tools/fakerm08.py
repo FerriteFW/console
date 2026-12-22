@@ -29,7 +29,9 @@ Its modes (the radio's firmware at the moment):
 
 The state (`--fake-rm08-state STATE.json` on the bridge, read when the fake starts): "flash" (the SPI chip, 4 MB),
 "stock" (a .binX whose image is the MCU's app to start with: the tests' stand-in for Radtel's), "icons" (a file
-put at 0x08080000, past stock's app: what no .binX carries), "power_off_ms", "restorer_chip", "finish_linger_ms".
+put at 0x08080000, past stock's app: what no .binX carries), "power_off_ms", "restorer_chip", "finish_linger_ms",
+"keys_off_ms" (EXIT + BAND: the owner switches stock off and the device is off USB that long before the bootloader
+comes; Console's e2e tests make an open meanwhile never settle, as stock's switched-off device's did on Windows).
 While "<STATE>.stayoff" exists a radio switched off stays off; while "<STATE>.bootgone" exists the bootloader's device
 never comes on USB (the bridge refuses to open it: a wait that doesn't end). The fake appends what it flashed and how it went to STATE's
 `.rm08.json`. It never touches a real device. Python 3 standard library only.
@@ -182,6 +184,7 @@ class FakeRM08:
         self.linger_until = 0.0   # the restorer's FINISH: its old device answers on until then
         self.off_until = 0.0
         self.switched_off = False
+        self.keys_off_until = 0.0  # EXIT + BAND: off USB until then (the state's "keys_off_ms")
         # The MCU's flash from 0x08000000: a bootloader that isn't Radtel's, the stock app (the state's "stock"),
         # stock's icons past it (the state's "icons"), the rest erased.
         self.mcu = bytearray(b"\xff" * (FLASH_END - MCU_BASE))
@@ -270,12 +273,19 @@ class FakeRM08:
         if self.mode == "stock" and keys and os.path.exists(keys):
             os.remove(keys)
             self._record({"owner": "exit+band at power-on"})
+            off = self.state.get("keys_off_ms", 0)
+            if off:
+                self.log(f"fake RM-08: switched off for EXIT + BAND, off USB {off} ms")
+                self.keys_off_until = time.time() + off / 1000
             self._go("bootloader")
             return
         getattr(self, "_" + self.mode)(*f)
 
     def absent(self):
-        """Not on USB at all (the bridge refuses to open it): the bootloader while "<STATE>.bootgone" exists."""
+        """Not on USB at all (the bridge refuses to open it): the bootloader while "<STATE>.bootgone" exists, and the
+        radio switched off for EXIT + BAND until "keys_off_ms" pass."""
+        if time.time() < self.keys_off_until:
+            return True
         return bool(self.mode == "bootloader" and self.state_path and os.path.exists(self.state_path + ".bootgone"))
 
     def _go(self, mode, off=False):
