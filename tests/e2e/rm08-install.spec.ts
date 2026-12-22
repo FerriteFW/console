@@ -329,6 +329,121 @@ test("rm08: Ferrite answering on for a moment after the layout stamp doesn't hol
   await expect(status(page)).toContainText("Connected: Bridge (RM-08 USB", { timeout: 30_000 });
 });
 
+/** This copy of Console as one without a bundled restorer (manifest.json without rm08_restorer): the restorer is
+ *  chosen under Back to stock's Advanced, the tests' own (the fake tells it by its mark). */
+async function noBundledRestorer(page: Page) {
+  await page.route("**/firmware/manifest.json", async (route) => {
+    const r = await route.fetch();
+    const m = r.ok() ? await r.json() : {};
+    delete m.rm08_restorer;
+    await route.fulfill({ response: r, json: m });
+  });
+}
+
+/** Back to stock's first page from the Back to stock tab: the backup (Ferrite's tools/rm08.py's, of the fake's chip)
+ *  and the stock image chosen, the restorer under Advanced. */
+async function restoreFiles(page: Page, info: TestInfo, name: string, restorer = true) {
+  const w = wiz(page);
+  await w.getByLabel("RM-08 backup file").setInputFiles({ ...file("rm08py.fbin"), mimeType: "application/zip" });
+  await w.getByLabel("Radtel's stock firmware for the RM-08").setInputFiles(file("stock.binX"));
+  await expect(w.locator('[data-k="rm08-stock-notes"]')).toContainText("the icons");
+  if (restorer) {
+    const adv = w.locator('[data-k="rm08-restorer-adv"]');
+    await expect(adv).toBeVisible();
+    await expect(adv).not.toHaveAttribute("open", /.*/); // collapsed
+    await expect(w.locator('[data-k="rm08-restore-block"]')).toContainText("under Advanced");
+    await shots(page, info, `${name}-files-no-restorer`);
+    await adv.getByText("Advanced: the RM-08 restorer image").click();
+    await adv.getByLabel("RM-08 restorer").setInputFiles(file("restorer.binX"));
+    await expect(adv).toContainText("Restorer: restorer.binX");
+  }
+  await expect(w.locator('[data-k="rm08-restore-block"]')).toHaveCount(0);
+  await nextStep(page);
+  await atStep(page, "restore", 1);
+  await w.getByLabel("The supply gives 13.8 V").check();
+}
+
+const restoreAt = (page: Page) => page.evaluate(() => localStorage.getItem("rm08-restore-at"));
+
+test("rm08: Back to stock through a restorer device that lingers after FINISH (the Windows stall pattern)", async ({ page }, info) => {
+  // An RM-08 tester on Windows, Dec 20, 2026: a wait after a handover found a device at once (the outgoing one, a
+  // moment before it dropped), then never ended. Here the restorer's old device answers the handshake for 4 s after
+  // FINISH, and nothing behind it: Console must look past it to the bootloader.
+  await noBundledRestorer(page);
+  await open(page, "state-linger.json", "ferrite", "restore");
+  await page.getByRole("region", { name: "RM-08 back to stock" }).getByRole("button", { name: /Back to stock…$/ }).click();
+  await atStep(page, "restore", 0);
+  await restoreFiles(page, info, "rm08-linger");
+  const w = wiz(page);
+  await w.getByRole("button", { name: "Back to stock", exact: true }).click();
+  await expect(page.locator('[data-k="rm08-power"]')).toContainText("it starts the restorer", { timeout: 60_000 });
+  await atStep(page, "restore", 2, 240_000);
+  await expect(w.getByRole("region", { name: "Back on stock" })).toBeVisible();
+  expect(json("state-linger.restore.json")).toMatchObject({ errors: [], equal: true, cal_untouched: true });
+  const fl = json("state-linger.rm08.json").map((x: { flashed?: string }) => x.flashed).filter(Boolean);
+  expect(fl).toEqual(["restorer", "stock"]);
+  // each pass's reason in the debug file: the old device seen and passed over
+  const dbg: string[] = await page.evaluate(() => (window as any).ferrite.debugLines());
+  expect(dbg.some((l) => l.includes("rm08 wait for the bootloader: opened, then: answered as ours, then nothing"))).toBe(true);
+  expect(await restoreAt(page)).toBeNull();
+  await expect(status(page)).toContainText("RM-08 on its stock firmware", { timeout: 30_000 });
+});
+
+test("rm08: Back to stock: Cancel while waiting for the bootloader, Console restarted, Finish Back to stock without writing the backup again", async ({ page }, info) => {
+  await noBundledRestorer(page);
+  await open(page, "state-resume.json", "ferrite", "restore");
+  await page.getByRole("region", { name: "RM-08 back to stock" }).getByRole("button", { name: /Back to stock…$/ }).click();
+  await atStep(page, "restore", 0);
+  await restoreFiles(page, info, "rm08-resume");
+  const w = wiz(page);
+  await w.getByRole("button", { name: "Back to stock", exact: true }).click();
+  await expect(page.locator('[data-k="rm08-power"]')).toContainText("it starts the restorer", { timeout: 60_000 });
+  writeFileSync(`${statePath}.bootgone`, ""); // after the restorer's FINISH the bootloader never comes on USB
+  await expect(w.locator('[data-k="rm08-message"]')).toContainText("Waiting for the bootloader", { timeout: 120_000 });
+  expect(JSON.parse((await restoreAt(page))!)).toMatchObject({ at: "written", name: "rm08py.fbin" });
+  // not the outgoing device's wait for good: after 20 s the owner is told what to do
+  await expect(page.locator('[data-k="rm08-power"]')).toContainText("waiting in its bootloader", { timeout: 30_000 });
+  await shots(page, info, "rm08-resume-waiting");
+  await w.locator('[data-k="rm08-cancel-wait"]').click();
+  await expect(w.locator('[data-k="rm08-error"]')).toContainText("Stopped", { timeout: 15_000 });
+  await expect(w.locator('[data-k="rm08-restore-kept"]')).toContainText("Your backup is written back; Radtel's firmware is next.");
+  await expect(w.getByRole("button", { name: "Finish Back to stock" })).toBeVisible();
+  await shots(page, info, "rm08-resume-cancelled");
+
+  // Console closed and started again: a new page (sessionStorage gone, localStorage kept)
+  const again = await page.context().newPage();
+  await page.close();
+  rmSync(`${statePath}.bootgone`);
+  await noBundledRestorer(again);
+  await noSaveDialog(again);
+  await again.goto(`/?bridge=${encodeURIComponent(b!.url)}#/restore`);
+  await closeWelcome(again);
+  await again.locator(".bar").getByRole("button", { name: "Bridge", exact: true }).click();
+  await expect(status(again)).toContainText("RM-08 waiting in its bootloader", { timeout: 30_000 });
+  await again.getByRole("region", { name: "RM-08 back to stock" }).getByRole("button", { name: "Continue Back to stock…" }).click();
+  const w2 = wiz(again);
+  await expect(w2.locator('[data-k="rm08-restore-kept"]')).toContainText("Your backup is written back");
+  await expect(w2.locator('[data-k="rm08-restorer-adv"]')).toHaveCount(0); // no restorer needed now
+  await shots(again, info, "rm08-resume-restarted");
+  await restoreFiles(again, info, "rm08-resume-again", false);
+  await w2.getByRole("button", { name: "Finish Back to stock" }).click();
+  await atStep(again, "restore", 2, 240_000);
+  await expect(w2.getByRole("region", { name: "Back on stock" })).toBeVisible();
+  const fl = json("state-resume.rm08.json").map((x: { flashed?: string }) => x.flashed).filter(Boolean);
+  expect(fl).toEqual(["restorer", "stock"]); // the backup written back once: no second restorer
+  expect(await restoreAt(again)).toBeNull();
+});
+
+test("rm08: Back to stock with the restorer bundled shows no restorer picker", async ({ page }) => {
+  await open(page, "state.json", "stock", "restore");
+  await page.getByRole("region", { name: "RM-08 back to stock" }).getByRole("button", { name: /Back to stock…$/ }).click();
+  const w = wiz(page);
+  await expect.poll(() => page.evaluate(() => (window as any).ferrite.rm08install.filesLoaded)).toBe(true);
+  test.skip(!(await page.evaluate(() => !!(window as any).ferrite.rm08install.restorerBundled)), "this build bundles no restorer (bundle-firmware)");
+  await expect(w.locator('[data-k="rm08-restorer-adv"]')).toHaveCount(0);
+  await expect(w.getByText(/^Restorer:/)).toHaveCount(0);
+});
+
 test("rm08: a backup written by Ferrite's tools/rm08.py (.fbin) is read for Back to stock", async ({ page }) => {
   await open(page, "state.json", "stock", "restore");
   await page.getByRole("region", { name: "RM-08 back to stock" }).getByRole("button", { name: /Back to stock…$/ }).click();

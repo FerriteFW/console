@@ -103,6 +103,8 @@
       {#if R.waiting}
         <p class="sub">The radio is on but Console hasn't found it? Cancel the wait, then start this step again.</p>
         <p><button class="btn" data-k="rm08-cancel-wait" onclick={() => R.cancelWait()}>Cancel the wait</button></p>
+      {:else if R.writing}
+        <p><button class="btn" data-k="rm08-cancel-wait" onclick={() => R.cancelWait()}>Cancel</button> <span class="sub">Stops after the range being written; starting again writes the backup from the start.</span></p>
       {/if}
     </div>
   {/if}
@@ -115,6 +117,21 @@
     {/if}
   {/if}
   {#if R.error && R.errorAt === job && !R.running}<div class="err" role="alert" data-k="rm08-error">{R.error}</div>{/if}
+{/snippet}
+
+{#snippet restoreKept()}
+  {#if R.restoreAt && !R.running}
+    <div class="note good-box" role="status" data-k="rm08-restore-kept">
+      {#if R.restoreAt.at === "written"}
+        <p><strong>Your backup is written back; Radtel's firmware is next.</strong></p>
+        <p class="sub">{R.backup && R.stockBinx ? "" : `Choose the same backup (${R.restoreAt.name}) and Radtel's firmware again: `}Console goes on from the bootloader, without writing the backup again.</p>
+      {:else}
+        <p><strong>Radtel's firmware is in; only the power key is left.</strong></p>
+        <p class="sub">Go on: Console waits for the radio to start its stock firmware.</p>
+      {/if}
+      <p><button class="btn small quiet" data-k="rm08-restore-over" onclick={() => R.restoreOver()}>Start over</button></p>
+    </div>
+  {/if}
 {/snippet}
 
 {#snippet nav(primary?: { label: string; disabled: boolean; run: () => void })}
@@ -253,29 +270,46 @@
     {:else if kind === "restore"}
       {#if at === 0}
         <h3>Your backup and Radtel's stock firmware</h3>
-        <p class="sub">The whole-chip backup Install took before Ferrite, and Radtel's firmware for your radio (Console doesn't include it). Stock's menu icons come from your backup.</p>
-        <div class="two">
-          <label class="drop">
-            <input type="file" accept=".fbin" hidden aria-label="RM-08 backup file" onchange={(e) => picked("backup", e)} />
-            <span class="what">Your whole-chip backup (.fbin)</span>
-            <span data-k="rm08-restore-backup">{R.backup ? `${R.backup.name} (radio ID ${R.backup.uid})` : "Click to choose"}</span>
-          </label>
-          <label class="drop">
-            <input type="file" accept=".binX,.binx,.zip" hidden aria-label="Radtel's stock firmware for the RM-08" onchange={(e) => picked("stock", e)} />
-            <span class="what">Radtel's stock firmware (.binX, or its zip)</span>
-            <span>{R.stock ? R.stock.name : "Click to choose"}</span>
-          </label>
-        </div>
-        {#if R.stockNotes.length}<ul class="notes" data-k="rm08-stock-notes">{#each R.stockNotes as n, i (i)}<li>{n}</li>{/each}</ul>{/if}
-        {#if R.stockError}<p class="bad" data-k="rm08-stock-error">{R.stockError}</p>{/if}
-        {#if R.error && R.errorAt === "restore" && !R.backup}<p class="bad">{R.error}</p>{/if}
-        <p class="sub">Restorer: {R.restorer?.name ?? "none"} <label class="btn small">Choose…<input type="file" accept=".binX,.binx" hidden aria-label="RM-08 restorer" onchange={(e) => picked("image", e)} /></label></p>
-        {#if R.restoreBlock && R.restoreBlock !== "Type this radio's ID to go on."}<p class="sub" data-k="rm08-restore-block">{R.restoreBlock}</p>{/if}
+        {@render restoreKept()}
+        {#if R.restoreAt?.at !== "stock-in"}
+          <p class="sub">Console needs two files. It brings everything else itself.</p>
+          <div class="two">
+            <label class="drop">
+              <input type="file" accept=".fbin" hidden aria-label="RM-08 backup file" onchange={(e) => picked("backup", e)} />
+              <span class="what">Your whole-chip backup (.fbin)</span>
+              <span class="for">The file Install saved before Ferrite went in: it puts back your channels, settings and stock's menu icons.</span>
+              <span data-k="rm08-restore-backup">{R.backup ? `${R.backup.name} (radio ID ${R.backup.uid})` : "Click to choose"}</span>
+            </label>
+            <label class="drop">
+              <input type="file" accept=".binX,.binx,.zip" hidden aria-label="Radtel's stock firmware for the RM-08" onchange={(e) => picked("stock", e)} />
+              <span class="what">Radtel's stock firmware (.binX, or its zip)</span>
+              <span class="for">The RM-08 firmware from Radtel's website: the radio runs it again. Console doesn't include it.</span>
+              <span>{R.stock ? R.stock.name : "Click to choose"}</span>
+            </label>
+          </div>
+          {#if R.stockNotes.length}<ul class="notes" data-k="rm08-stock-notes">{#each R.stockNotes as n, i (i)}<li>{n}</li>{/each}</ul>{/if}
+          {#if R.stockError}<p class="bad" data-k="rm08-stock-error">{R.stockError}</p>{/if}
+          {#if R.error && R.errorAt === "restore" && !R.backup}<p class="bad">{R.error}</p>{/if}
+          {#if R.filesLoaded && !R.restorerBundled && R.restoreAt?.at !== "written"}
+            <details class="adv" data-k="rm08-restorer-adv">
+              <summary>Advanced: the RM-08 restorer image</summary>
+              <p class="sub">This copy of Console has no restorer built in. It is Ferrite's small image that writes your backup back (ferrite-rm08-restorer.binX, from Ferrite's release).</p>
+              <p class="sub">Restorer: {R.restorer?.name ?? "none"}</p>
+              <label class="btn">Choose the restorer…<input type="file" accept=".binX,.binx" hidden aria-label="RM-08 restorer" onchange={(e) => picked("image", e)} /></label>
+              {#each R.fileNotes as n, i (i)}<p class="sub">{n}</p>{/each}
+            </details>
+          {/if}
+          {#if R.restoreBlock && R.restoreBlock !== "Type this radio's ID to go on."}<p class="sub" data-k="rm08-restore-block">{R.restoreBlock}</p>{/if}
+        {/if}
         {@render nav()}
       {:else if at === 1}
-        <h3>Back to stock</h3>
+        <h3>{R.restoreAt ? "Finish Back to stock" : "Back to stock"}</h3>
         {#if R.running !== "restore"}
-          <p class="sub">Console puts the restorer on the radio, writes your backup back where Ferrite may have written (never calibration, the bootloader's fonts or the update area) and reads it back, then installs Radtel's firmware with stock's menu icons.</p>
+          {#if R.restoreAt}
+            {@render restoreKept()}
+          {:else}
+            <p class="sub">Console puts the restorer on the radio, writes your backup back where Ferrite may have written (never calibration, the bootloader's fonts or the update area) and reads it back, then installs Radtel's firmware with stock's menu icons.</p>
+          {/if}
           {@render theRadio()}
           {#if R.confirmUid}
             <div class="note warn-box" role="group" aria-label="Confirm the radio">
@@ -287,7 +321,7 @@
           {#if R.restoreBlock}<p class="sub" data-k="rm08-restore-block">{R.restoreBlock}</p>{/if}
         {/if}
         {@render progress("restore")}
-        {@render nav({ label: R.step.restore === "failed" ? "Try again" : "Back to stock", disabled: !!R.restoreBlock || !supply, run: () => R.restore() })}
+        {@render nav({ label: R.restoreAt ? "Finish Back to stock" : R.step.restore === "failed" ? "Try again" : "Back to stock", disabled: !!R.restoreBlock || !supply, run: () => R.restore() })}
       {:else}
         <div class="done" role="region" aria-label="Back on stock">
           <p class="big">Done</p>
@@ -494,6 +528,15 @@
   }
   .warn-box {
     border-color: var(--amber);
+  }
+  .good-box {
+    border-color: var(--green);
+  }
+  .good-box p + p {
+    margin-top: 6px;
+  }
+  .drop .for {
+    font-size: 13px;
   }
   .save {
     padding: 12px 14px;

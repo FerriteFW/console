@@ -53,7 +53,8 @@ export class FakeRm08 {
   /** Requests whose reply goes missing: key "hello" | "count" | "finish" | packet index, value times. */
   drop = new Map<string | number, number>();
   error = new Map<string | number, number>();
-  /** Answer the CPS handshake at all (the contract's bootloader doesn't). */
+  /** Answer the CPS handshake at all (the contract's bootloader doesn't): as the RM-08's on the bench (Dec 11,
+   *  2026), an empty ACK, then stock's version request refused. */
   bootAnswersCps = false;
   seqOut = 0;
   /** Delay before each reply (ms). */
@@ -134,7 +135,8 @@ export class FakeRm08 {
   }
 
   private boot(f: { cmd: number; arg: number; data: Uint8Array }) {
-    if (f.cmd === 1 && same(f.data, text("PROGRAMC8000U")) && !this.bootAnswersCps) return; // silent, as the contract says
+    if (f.cmd === 1 && same(f.data, text("PROGRAMC8000U"))) return this.bootAnswersCps ? this.reply(1, 6) : undefined; // silent, as the contract says
+    if (f.cmd === 2 && this.bootAnswersCps) return this.reply(2, 0xe3);
     const key = f.cmd === 1 ? "hello" : f.cmd === 4 ? "count" : f.cmd === 0x45 ? "finish" : f.arg;
     const fault = this.fault(key);
     if (fault === "drop") return;

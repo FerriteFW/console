@@ -395,6 +395,8 @@ class FakeRm08Target(TcpTarget):
         return f"fake, {self.fake.mode}, simulator {self.host}:{self.port}"
 
     async def open(self, on_data, on_close):
+        if self.fake.absent():
+            raise OSError("the fake RM-08 isn't on USB")
         loop = asyncio.get_running_loop()
         self.fake.to_host = on_data
         await super().open(self.fake.from_link, on_close)

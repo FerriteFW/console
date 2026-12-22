@@ -125,11 +125,16 @@ runs over it unchanged (transport kind `"usb"`).
   once Ferrite answers, the stamp); an earlier install's data erased first with the restorer. Back to stock: the
   restorer `.binX`, `STOCK_RESTORE` from the backup, `FINISH` into the bootloader, then stock's app with its icons
   (`binx::stock_binx`: Radtel's `.binX` and the backup's MCU dump). Each bootloader `FINISH` and the stamp switch the
-  RM-08 off: Console asks the owner to press the power key and finds it again on USB. The reader and restorer come
+  RM-08 off: Console asks the owner to press the power key and finds it again on USB. Every wait for the radio is one
+  loop (`waitLoop`: each pass's reason in the debug file, a time limit, Cancel); after the restorer's FINISH Console
+  waits for the old device to leave USB and takes only a device that answers as the bootloader (`bootloaderBack`).
+  Back to stock's progress ("written", "stock-in") and install's "Ferrite is in" survive a restart (localStorage). The reader and restorer come
   from `public/firmware` (`bundle-firmware`: `rm08_reader`, `rm08_restorer`) or Advanced.
 - The fake RM-08 (`tools/fakerm08.py`) runs what its bootloader took: the reader (fakeboot's reader, the MCU's flash
   from `--fake-rm08-state`'s stock image and icons), the restorer (STOCK_RESTORE on layout 3's WRITABLE), a stock
-  image, or Ferrite (the simulator); it stays off for the state's `power_off_ms`. `tests/e2e/rm08-install.spec.ts`
+  image, or Ferrite (the simulator); it stays off for the state's `power_off_ms`. For the waits' tests: `<state>.stayoff`
+  (stays off), `<state>.bootgone` (the bootloader never comes on USB), `finish_linger_ms` (the restorer's old device
+  answers on after FINISH) and `stamp_restart_lag_ms`. `tests/e2e/rm08-install.spec.ts`
   makes its files with `tests/e2e/rm08files.py` (Ferrite's packer for the update file; nothing of Radtel's).
 - The e2e tests (`tests/e2e/usb.spec.ts`) use `FERRITE_E2E_RM08_SIM` (a `ferrite-sim` built with
   `--features radio-rm08`, e.g. `cargo build -p ferrite-sim --features radio-rm08 --target-dir /tmp/sim-rm08` in

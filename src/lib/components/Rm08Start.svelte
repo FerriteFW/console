@@ -9,7 +9,7 @@
   let { kind }: { kind: "install" | "restore" } = $props();
   void R.load();
   const fw = $derived(rm08Firmware());
-  const started = $derived(kind === "install" ? R.ferriteIn || R.backupFrom !== "" || R.step.install !== "idle" : R.step.restore !== "idle");
+  const started = $derived(kind === "install" ? R.ferriteIn || R.backupFrom !== "" || R.step.install !== "idle" : R.step.restore !== "idle" || !!R.restoreAt);
 </script>
 
 <div class="page">
