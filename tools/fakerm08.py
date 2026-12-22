@@ -23,13 +23,16 @@ Its modes (the radio's firmware at the moment):
 - "restorer": the restorer image (BACKUP-16.2): STOCK_RESTORE over the same pipe (fakeboot.py's FakeRestore, on layout
   3's WRITABLE, never calibration, the bootloader's fonts or the update area) on the state's chip ("restorer_chip":
   "scrambled", the default: Ferrite's ranges changed, as after using Ferrite; "as_is": the chip as it is); FINISH ->
-  the bootloader with no reset (the device goes and comes back as the bootloader at once). Results in the state's
-  `.restore.json`.
+  the bootloader with no reset (the device goes and comes back as the bootloader at once; with the state's
+  "finish_linger_ms" the old device stays that long first, answering the handshake and nothing else, as the
+  outgoing device on Windows did). Results in the state's `.restore.json`.
 
 The state (`--fake-rm08-state STATE.json` on the bridge, read when the fake starts): "flash" (the SPI chip, 4 MB),
 "stock" (a .binX whose image is the MCU's app to start with: the tests' stand-in for Radtel's), "icons" (a file
-put at 0x08080000, past stock's app: what no .binX carries), "power_off_ms", "restorer_chip". The fake appends what
-it flashed and how it went to STATE's `.rm08.json`. It never touches a real device. Python 3 standard library only.
+put at 0x08080000, past stock's app: what no .binX carries), "power_off_ms", "restorer_chip", "finish_linger_ms".
+While "<STATE>.stayoff" exists a radio switched off stays off; while "<STATE>.bootgone" exists the bootloader's device
+never comes on USB (the bridge refuses to open it: a wait that doesn't end). The fake appends what it flashed and how it went to STATE's
+`.rm08.json`. It never touches a real device. Python 3 standard library only.
 
     python3 tools/fakerm08.py --self-test
 """
@@ -176,6 +179,7 @@ class FakeRM08:
             except (OSError, ValueError):
                 self.state = {}
         self.sub = None           # the reader's console or the restorer's link, in those modes
+        self.linger_until = 0.0   # the restorer's FINISH: its old device answers on until then
         self.off_until = 0.0
         self.switched_off = False
         # The MCU's flash from 0x08000000: a bootloader that isn't Radtel's, the stock app (the state's "stock"),
@@ -248,6 +252,13 @@ class FakeRM08:
         if time.time() < self.off_until or (stay and self.switched_off):
             return
         self.switched_off = False  # on again: answering
+        if self.linger_until and time.time() >= self.linger_until:
+            # the outgoing device goes at last: the bootloader's comes (this report went to the old one)
+            self.linger_until = 0.0
+            self._go("bootloader")
+            return
+        if self.absent():
+            return
         f = decode(r)
         if f is None:
             self.log("fake RM-08: a bad report")
@@ -262,6 +273,10 @@ class FakeRM08:
             self._go("bootloader")
             return
         getattr(self, "_" + self.mode)(*f)
+
+    def absent(self):
+        """Not on USB at all (the bridge refuses to open it): the bootloader while "<STATE>.bootgone" exists."""
+        return bool(self.mode == "bootloader" and self.state_path and os.path.exists(self.state_path + ".bootgone"))
 
     def _go(self, mode, off=False):
         self.log(f"fake RM-08: restarts as {mode}{' (off until the power key)' if off else ''}")
@@ -292,7 +307,14 @@ class FakeRM08:
                     self._to_host_console(out)
                 if getattr(self.sub, "next", None) is not None and self.mode == "restorer":
                     self._record({"restorer": "finish"})
-                    self._go("bootloader")  # FINISH: the bootloader with no reset (rm08::to_bootloader)
+                    linger = self.state.get("finish_linger_ms", 0)
+                    if linger:
+                        # the old device answers the handshake for a while, the restorer gone from behind it
+                        self.log(f"fake RM-08: the restorer's device lingers {linger} ms")
+                        self.sub = None
+                        self.linger_until = time.time() + linger / 1000
+                    else:
+                        self._go("bootloader")  # FINISH: the bootloader with no reset (rm08::to_bootloader)
         elif cmd == CPS_TO_BOOT and self.mode == "reader":
             self.reply(cmd, ACK)
             self._go("bootloader")

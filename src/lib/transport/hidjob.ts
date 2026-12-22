@@ -38,6 +38,25 @@ class Replies {
   }
 }
 
+/** How long one report's write may take before the job counts the device as gone. */
+export const SEND_MS = 5000;
+
+function sendWithin(port: ReportPort, r: Uint8Array, ms: number): Promise<void> {
+  return new Promise<void>((ok, no) => {
+    const timer = setTimeout(() => no(new Error(`The radio's USB device took no report for ${ms / 1000} s.`)), ms);
+    port.send(r).then(
+      () => {
+        clearTimeout(timer);
+        ok();
+      },
+      (e) => {
+        clearTimeout(timer);
+        no(e);
+      },
+    );
+  });
+}
+
 export type Progress = (done: number, total: number) => void;
 
 /** Runs a job to its end over `port`. Resolves on done; throws the job's reason on failure (or the port's). */
@@ -61,7 +80,8 @@ export async function runJob(port: ReportPort, task: Rm08Task, progress?: Progre
       // replies to an earlier send that came after its time are stale now (stock replies don't say which request)
       replies.clear();
       end = performance.now() + step.wait_ms;
-      await port.send(Uint8Array.from(step.report));
+      // a device on its way off USB may never settle a write: the job fails instead of waiting for good
+      await sendWithin(port, Uint8Array.from(step.report), SEND_MS);
     }
     const r = await replies.next(end);
     step = JSON.parse(r ? task.reply(r) : task.timeout()) as Step;

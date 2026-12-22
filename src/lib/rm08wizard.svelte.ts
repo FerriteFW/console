@@ -23,7 +23,7 @@ export function facts(): Facts {
     backupFromFile: R.backupFrom === "file",
     saved: R.saved,
     ferriteIn: R.ferriteIn,
-    restoreFiles: !!R.backup && !R.leftover && !R.backupProblems.length && !!R.stockBinx && !!R.restorer,
+    restoreFiles: R.restoreReady,
     updateFile: !!R.ffwSummary,
     done: { backup: R.step.backup === "done", install: R.step.install === "done", restore: R.step.restore === "done", update: R.step.update === "done" },
   };

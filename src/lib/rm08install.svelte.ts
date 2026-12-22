@@ -87,8 +87,19 @@ export const GONE_MS = 5000;
 export const RESTART_MS = 8000;
 
 const STOPPED = "Stopped: the wait for the radio was cancelled. Start the step again when the radio is on.";
-/** How long the radio takes to come back as its bootloader after the restorer's FINISH (no reset). */
+const STOPPED_WRITE = "Stopped: cancelled while your backup was being written back. Nothing is lost: start Back to stock again and Console writes it again from the start.";
+/** How long the radio takes to come back as its bootloader after the restorer's FINISH (no reset): after this the
+ *  owner is asked to switch it off and on (the restorer starts again and is handed over again). */
 const BOOT_BACK_MS = 20_000;
+
+/** A wait's pass that ends the wait with this error (the radio answered as something it shouldn't be now). */
+class WaitEnds extends Error {
+  readonly inner: Error;
+  constructor(inner: Error) {
+    super(inner.message);
+    this.inner = inner;
+  }
+}
 const MCU_BASE = 0x0800_0000;
 const MCU_CHUNK = 0x1_0000;
 /** The language region (layout 3's LANGUAGES): its first 32 bytes say which pack the radio holds. */
@@ -288,6 +299,31 @@ function writeFlag(k: string, on: boolean) {
   }
 }
 
+/** Back to stock's progress, kept across a restart of Console (localStorage) as install's "Ferrite is in":
+ *  "written" (the backup written back and read back: Radtel's firmware is next, through the bootloader) or "stock-in"
+ *  (Radtel's firmware went in: the radio is switched on to finish). `sha` is the backup's SPI SHA-256: the backup
+ *  whose data went back (stock's menu icons come from the same file). */
+export type RestoreAt = { at: "written" | "stock-in"; sha: string; name: string; uid: string };
+const RESTORE_KEY = "rm08-restore-at";
+
+function readRestoreAt(): RestoreAt | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(RESTORE_KEY) ?? "null");
+    return v && (v.at === "written" || v.at === "stock-in") && typeof v.sha === "string" ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeRestoreAt(v: RestoreAt | null) {
+  try {
+    if (v) localStorage.setItem(RESTORE_KEY, JSON.stringify(v));
+    else localStorage.removeItem(RESTORE_KEY);
+  } catch {
+    /* private mode */
+  }
+}
+
 function readJob(): Job {
   try {
     const j = sessionStorage.getItem("rm08-job") ?? "";
@@ -366,8 +402,16 @@ class Rm08Install {
   prompt = $state("");
   /** Waiting for the radio to come back (the wizard offers Cancel meanwhile). */
   waiting = $state(false);
-  /** Cancel pressed: the wait ends at its next pass. */
+  /** Back to stock writing the backup back (the wizard offers Cancel meanwhile: it stops between ranges). */
+  writing = $state(false);
+  /** Cancel pressed: the wait ends at its next pass, the writing at its next range. */
   private stopAsked = false;
+  /** Back to stock's progress across a restart of Console (RestoreAt). */
+  restoreAt = $state<RestoreAt | null>(readRestoreAt());
+  /** public/firmware/manifest.json has been read (its reader and restorer, when bundled, are in). */
+  filesLoaded = $state(false);
+  /** This copy of Console bundles the RM-08's restorer (no picker for it then). */
+  restorerBundled = $state(false);
   error = $state("");
   errorAt = $state<Job>("");
   lines = $state<string[]>([]);
@@ -422,6 +466,7 @@ class Rm08Install {
       if (!r.ok) throw new Error(String(r.status));
       m = await r.json();
     } catch {
+      this.filesLoaded = true;
       return;
     }
     const get = async (r: Release | undefined) => {
@@ -438,6 +483,8 @@ class Rm08Install {
     if (f && !this.ffwPicked) this.setFfw(f, "bundled");
     if (rd && !this.reader) this.reader = rd;
     if (rs && !this.restorer) this.restorer = rs;
+    this.restorerBundled = !!rs;
+    this.filesLoaded = true;
   }
 
   /** A file the owner picked: the update file, the reader or restorer (.binX, told apart by what they hold), Radtel's
@@ -564,6 +611,33 @@ class Rm08Install {
     return !!this.check?.problems.some((p) => p.includes("radio running Ferrite"));
   }
 
+  /** Back to stock's files are in hand (the wizard's first page done). */
+  get restoreReady(): boolean {
+    if (this.restoreAt?.at === "stock-in") return true;
+    return !!this.backup && !this.leftover && !this.backupProblems.length && !!this.stockBinx && (!!this.restorer || this.restoreAt?.at === "written");
+  }
+
+  /** Back to stock from the top: its kept progress let go (the next start writes the backup back again). */
+  restoreOver() {
+    if (this.running) return;
+    this.setRestoreAt(null);
+    this.step.restore = "idle";
+    if (this.errorAt === "restore") this.error = this.errorAt = "";
+  }
+
+  private setRestoreAt(v: RestoreAt | null) {
+    this.restoreAt = v;
+    writeRestoreAt(v);
+  }
+
+  /** The backup's SPI SHA-256 (4 MB: worked out once per backup, not on every look). */
+  private shas = new WeakMap<Uint8Array, string>();
+  private spiSha(b: Backup): string {
+    let h = this.shas.get(b.spi);
+    if (!h) this.shas.set(b.spi, (h = sha256Hex(b.spi)));
+    return h;
+  }
+
   /** The backup's problems that stop an install (the chip's own Ferrite data doesn't: it is erased first). */
   get backupProblems(): string[] {
     return (this.check?.problems ?? []).filter((p) => !p.includes("radio running Ferrite"));
@@ -581,12 +655,18 @@ class Rm08Install {
   }
 
   get restoreBlock(): string {
+    const at = this.restoreAt;
+    // Radtel's firmware is in already: only the power key is left
+    if (at?.at === "stock-in") return "";
     if (!this.backup) return "Choose the radio's whole-chip backup (.fbin).";
+    if (at?.at === "written" && this.spiSha(this.backup) !== at.sha)
+      return `Console wrote back ${at.name}: choose that backup again (stock's menu icons come from it), or Start over.`;
     if (this.leftover) return "This backup holds Ferrite's data, not stock's: it can't bring stock back. Use the backup taken before Ferrite was first installed.";
     if (this.backupProblems.length) return this.backupProblems.join(" ");
     if (!this.stock) return "Choose Radtel's stock firmware for the RM-08 (its .binX, or the zip it came in).";
     if (!this.stockBinx) return this.stockError || "The stock image isn't made yet.";
-    if (!this.restorer) return "This copy of Console has no RM-08 restorer image: choose one (ferrite-rm08-restorer.binX).";
+    if (at?.at === "written") return ""; // written back already: no restorer, no ID to type
+    if (!this.restorer) return "This copy of Console has no RM-08 restorer image: choose one under Advanced (ferrite-rm08-restorer.binX).";
     if (this.confirmUid && this.typedUid.replace(/\s/g, "").toUpperCase() !== this.confirmUid.replace(/\s/g, "").toUpperCase()) return "Type this radio's ID to go on.";
     return "";
   }
@@ -678,7 +758,7 @@ class Rm08Install {
       return;
     }
     try {
-      this.t = await HidTransport.open(port); // ours answered: take() hands its port over for 'U'
+      this.t = await this.hello(port); // ours answered: take() hands its port over for 'U'
       this.tIs = "";
       this.again = port.reopen ? () => port.reopen!() : this.again;
     } catch (e) {
@@ -705,7 +785,7 @@ class Rm08Install {
     }
     let t: HidTransport;
     try {
-      t = await HidTransport.open(port);
+      t = await this.hello(port);
     } catch (e) {
       // stock or the bootloader: the Firmware page's ways (take) know it from here
       if (e instanceof UsbOpenError && (e.firmware === "stock" || e.firmware === "silent") && e.reopen)
@@ -828,6 +908,76 @@ class Rm08Install {
     throw last;
   }
 
+  /** One wait for the radio (install's and Back to stock's): pass after pass, the device found again (`reopen`) and
+   *  handed to `pass`, which returns what the wait is for, throws to look again (its reason in the debug file, once
+   *  each until it changes), or throws a WaitEnds to end the wait with that error. Never longer than `ms`; Cancel
+   *  (cancelWait) ends it at its next pass. `tick`, before each pass, may end it with a value (the owner said so) or
+   *  give the port to try (one the owner picked). */
+  private async waitLoop<T>(
+    what: string,
+    ms: number,
+    pass: (p: ReportPort) => Promise<T>,
+    opts: { timeout?: string; tick?: () => { value: T } | { port: ReportPort } | null } = {},
+  ): Promise<T> {
+    this.message = `Waiting for ${what}…`;
+    this.waiting = true;
+    const end = performance.now() + ms;
+    // every pass's reason in the debug file (once each until it changes): a wait that doesn't end says why
+    let said = "";
+    const why = (s: string) => {
+      if (s !== said) debugLog(`rm08 wait for ${what}: ${s}`);
+      said = s;
+    };
+    try {
+      while (performance.now() < end) {
+        if (this.stopAsked) throw new Error(STOPPED);
+        const got = opts.tick?.() ?? null;
+        if (got && "value" in got) {
+          why("ended by the owner");
+          return got.value;
+        }
+        let p: ReportPort;
+        if (got) {
+          p = got.port;
+          if (p.reopen) this.again = () => p.reopen!();
+        } else {
+          try {
+            // a few seconds a look, so Cancel and the owner's buttons are taken between looks
+            p = await this.reopen(Math.max(1000, Math.min(5000, end - performance.now())));
+          } catch (e) {
+            if (this.stopAsked || performance.now() >= end) throw e;
+            why(`not found: ${(e as Error).message}`);
+            await sleep(500);
+            continue;
+          }
+        }
+        try {
+          const v = await pass(p);
+          why("answered");
+          return v;
+        } catch (e) {
+          if (e instanceof WaitEnds) {
+            why(`ended: ${e.message}`);
+            throw e.inner;
+          }
+          // The device that went with the restart (the browser hasn't dropped it yet: "Failed to write the
+          // report"), off, or not up yet: try again.
+          why(`opened, then: ${(e as Error).message}`);
+          await within(p.close(), 3000, "close").catch(() => {});
+          await sleep(500);
+        }
+      }
+      throw new Error(opts.timeout ?? `The radio didn't start ${what} in ${Math.round(ms / 60_000)} minutes. Switch it on, then start again.`);
+    } finally {
+      this.waiting = false;
+    }
+  }
+
+  /** The handshake on a found device, at most 8 s (a device on its way off USB may never answer). */
+  private hello(p: ReportPort): Promise<HidTransport> {
+    return within(HidTransport.open(p), 8000, "no answer to the handshake in 8 s");
+  }
+
   /** After a FINISH (or the stamp): the owner switches the radio on; Console waits until `what` answers the
    *  handshake as Ferrite does (the reader, the restorer, Ferrite) and opens its pipe. */
   private async powerOn(what: string, restart = false): Promise<HidTransport> {
@@ -840,53 +990,107 @@ class Rm08Install {
         : `The radio switched itself off (its restart drops the power). Press and hold its power key until the boot screen shows: it starts ${what}.`);
     const later = restart ? setTimeout(ask, 6000) : null;
     if (!restart) ask();
-    this.message = `Waiting for ${what}…`;
-    this.waiting = true;
-    const end = performance.now() + POWER_MS;
-    // every pass's reason in the debug file (once each until it changes): a wait that doesn't end says why
-    let said = "";
-    const why = (s: string) => {
-      if (s !== said) debugLog(`rm08 wait for ${what}: ${s}`);
-      said = s;
-    };
     try {
-      while (performance.now() < end) {
-        if (this.stopAsked) throw new Error(STOPPED);
-        let p: ReportPort;
+      return await this.waitLoop(what, POWER_MS, async (p) => {
         try {
-          p = await this.reopen(Math.max(1000, end - performance.now()));
+          return await this.hello(p);
         } catch (e) {
-          if (this.stopAsked || performance.now() >= end) throw e;
-          why(`not found: ${(e as Error).message}`);
-          await sleep(500);
-          continue;
+          // only stock answering ends the wait
+          if (e instanceof UsbOpenError && e.firmware === "stock") throw new WaitEnds(new Error(`The radio started its stock firmware, not ${what}.`));
+          throw e;
         }
-        try {
-          const t = await within(HidTransport.open(p), 8000, "no answer to the handshake in 8 s");
-          why("answered");
-          this.prompt = "";
-          return t;
-        } catch (e) {
-          // The device that went with the restart (the browser hasn't dropped it yet: "Failed to write the
-          // report"), off, or not up yet: try again. Only stock answering ends the wait.
-          if (e instanceof UsbOpenError && e.firmware === "stock") throw new Error(`The radio started its stock firmware, not ${what}.`);
-          why(`opened, then: ${(e as Error).message}`);
-          await within(p.close(), 3000, "close").catch(() => {});
-          await sleep(500);
-        }
-      }
-      throw new Error(`The radio didn't start ${what} in ${POWER_MS / 60_000} minutes. Switch it on, then start again.`);
+      });
     } finally {
       if (later) clearTimeout(later);
       this.prompt = "";
-      this.waiting = false;
     }
   }
 
-  /** Cancel on a wait for the radio: the job stops at the wait's next pass (within a few seconds), so its step can
-   *  be started again (Finish the install among them) without closing Console. */
+  /** Cancel on a wait for the radio, or on Back to stock's writing: the job stops at the wait's next pass (within a
+   *  few seconds) or the next range, so its step can be started again (Finish the install, Finish Back to stock)
+   *  without closing Console. */
   cancelWait() {
-    if (this.waiting) this.stopAsked = true;
+    if (this.waiting || this.writing) this.stopAsked = true;
+  }
+
+  /** Back to stock after the restorer's FINISH, which jumps into the bootloader with no reset: the device the
+   *  restorer had leaves USB first (up to GONE_MS), then Console waits for a device that answers as the bootloader
+   *  does (the app's handshake ACKed, stock's version refused) and opens it afresh for the flasher. Never the
+   *  outgoing device: one that answers nothing is looked at again, and one that answers as ours is asked whether it
+   *  is the restorer (a moment before it went, or started again by the power key: a missed window starts the
+   *  restorer again, BACKUP-13), which is told to hand over again. Ferrite answering ends the wait; stock answering
+   *  means Radtel's firmware is in already, and goes through EXIT + BAND for the flasher (bootloaderByKeys). */
+  private async bootloaderBack(afterFinish: boolean): Promise<ReportPort> {
+    if (afterFinish) await this.gone();
+    const later = setTimeout(
+      () =>
+        (this.prompt =
+          "The radio should be waiting in its bootloader by now. If its screen is dark or it doesn't change, press and hold its power key until the boot screen shows: the restorer starts again and Console hands it over again."),
+      BOOT_BACK_MS,
+    );
+    const found: { stock: (() => Promise<ReportPort>) | null } = { stock: null };
+    // a device that answers nothing on two passes running (the bench's bootloader answers; one that doesn't is
+    // still taken then: the flasher's own handshake tells, and fails within seconds if it isn't)
+    let mute = 0;
+    try {
+      return await this.waitLoop(
+        "the bootloader",
+        POWER_MS,
+        async (p) => {
+          let t: HidTransport;
+          try {
+            t = await this.hello(p);
+          } catch (e) {
+            mute = e instanceof UsbOpenError && e.firmware === "silent" && !e.bootloader ? mute + 1 : 0;
+            if (e instanceof UsbOpenError && e.firmware === "silent" && (e.bootloader || mute >= 2) && e.reopen) {
+              if (!e.bootloader) debugLog("rm08 wait for the bootloader: no answer twice running: taken as the bootloader");
+              // the bootloader: opened again, its own port for the flasher
+              const open = e.reopen;
+              const port = await within(open(), 5000, "the bootloader's USB device didn't open again");
+              this.again = port.reopen ? () => port.reopen!() : open;
+              return port;
+            }
+            if (e instanceof UsbOpenError && e.firmware === "stock" && e.reopen) {
+              found.stock = e.reopen;
+              throw new WaitEnds(new Error("stock"));
+            }
+            throw e;
+          }
+          mute = 0;
+          const link = new Link(t);
+          let status: number | null = null;
+          try {
+            await link.open();
+            status = (await link.ask(STOCK_RESTORE, new Uint8Array([OP_START]), 1500)).status;
+            if (status === 0) {
+              this.lines.push("The restorer still answered: Console asked it again to hand over to the bootloader.");
+              await link.ask(STOCK_RESTORE, new Uint8Array([OP_FINISH]), 3000).catch(() => {});
+            }
+          } catch {
+            /* no answer: the outgoing device */
+          } finally {
+            link.close();
+            await within(t.close(), 3000, "close").catch(() => {});
+          }
+          if (status !== null && status !== 0) {
+            this.setRestoreAt(null); // Ferrite ran on the chip: the backup goes back again
+            throw new WaitEnds(new Error("Ferrite answered on USB, not the bootloader: start the step again (Back to stock writes your backup back again)."));
+          }
+          if (status === 0) await this.gone();
+          throw new Error(status === 0 ? "the restorer answered: told to hand over again" : "answered as ours, then nothing (the device on its way off USB)");
+        },
+        { timeout: `The bootloader didn't come in ${POWER_MS / 60_000} minutes. Switch the radio off and on, then start Back to stock again.` },
+      );
+    } catch (e) {
+      if (!found.stock) throw e;
+    } finally {
+      clearTimeout(later);
+      this.prompt = "";
+    }
+    // Radtel's firmware runs (it went in before a restart of Console that lost the step): its bootloader by EXIT +
+    // BAND for the flasher
+    this.lines.push("The radio runs its stock firmware: Radtel's firmware goes in again with stock's menu icons.");
+    return this.bootloaderByKeys(found.stock);
   }
 
   /** After a FINISH: the device the bootloader had is gone off USB (the radio restarts), up to GONE_MS, so the
@@ -974,8 +1178,9 @@ class Rm08Install {
       // ways (it may wait in its bootloader); an image of ours still running stays for the next try.
       if (!this.t) await this.release(false).catch(() => {});
       // An image Console held stays on the radio, but its device may be gone or closed (a reload, a crossed
-      // handshake): the next try finds it again (findRunning) instead of writing to a dead port.
-      else if (this.tIs) {
+      // handshake): the next try finds it again (findRunning) instead of writing to a dead port. Cancelled, its
+      // port is as good as before: the next try goes on from it.
+      else if (this.tIs && !this.stopAsked) {
         await this.t.close().catch(() => {});
         this.t = null;
         this.tIs = "";
@@ -984,6 +1189,7 @@ class Rm08Install {
       this.running = "";
       this.message = "";
       this.prompt = "";
+      this.writing = false;
       writeJob("");
       this.onJobEnd?.(job, this.step[job] === "done");
     }
@@ -1222,10 +1428,7 @@ class Rm08Install {
       if (this.leftover) {
         await this.eraseFerrite();
         // the restorer's FINISH: the bootloader, no reset (the radio stays on): Ferrite straight in
-        this.message = "Waiting for the bootloader…";
-        await sleep(1000);
-        const p = await this.reopen(BOOT_BACK_MS);
-        await this.flash(p, mcu, "Ferrite");
+        await this.flash(await this.bootloaderBack(true), mcu, "Ferrite");
       } else {
         await this.flash(await this.take(), mcu, "Ferrite");
       }
@@ -1389,9 +1592,10 @@ class Rm08Install {
     return { link, start };
   }
 
-  private async runPlan(link: Link, plan: InstanceType<typeof RestorePlan>, what: string, mismatch: string) {
+  private async runPlan(link: Link, plan: InstanceType<typeof RestorePlan>, what: string, mismatch: string, cancel = "") {
     this.total = plan.len();
     for (let i = 0; i < plan.len(); i++) {
+      if (cancel && this.stopAsked) throw new Error(cancel);
       this.done = i;
       this.message = `${what}: ${this.pct}%`;
       let answer: { status: number; rest: Uint8Array } | null = null;
@@ -1424,7 +1628,8 @@ class Rm08Install {
     const port = this.t!.reports();
     this.t = null;
     this.tIs = "";
-    await port.close().catch(() => {});
+    // (the restorer's device goes as it jumps: its close may never settle)
+    await within(port.close(), 3000, "close").catch(() => {});
     this.again = port.reopen ? () => port.reopen!() : this.again;
   }
 
@@ -1434,29 +1639,62 @@ class Rm08Install {
     return this.run("restore", async () => {
       const block = this.restoreBlock;
       if (block) throw new Error(block);
-      const b = this.backup!;
-      const { link, start } = await this.restorerSession();
-      const plan = new RestorePlan(b.spi, JSON.stringify(start), b.uid || undefined, this.typedUid || undefined);
-      try {
-        const sum: RestoreSummary = JSON.parse(plan.summary());
-        if (sum.confirm_uid) this.confirmUid = sum.confirm_uid;
-        if (sum.problems.length) throw new Error(`${sum.problems.join(" ")} Nothing was written.`);
-        await this.runPlan(link, plan, "Writing the backup back", "A range read back differently: start Back to stock again.");
-        this.lines.push(`The backup's ${sum.bytes / 1024} KB written back into Ferrite's ranges and read back (never calibration, the bootloader's fonts or the update area).`);
-        await this.finish(link);
-      } catch (e) {
-        link.close(); // the restorer keeps running: Back to stock again goes on from it
-        throw e;
-      } finally {
-        plan.free();
+      const at = this.restoreAt;
+      // Radtel's firmware went in already (a stop or a restart of Console since): the power key, then done
+      if (at?.at === "stock-in") {
+        this.lines.push("Radtel's firmware is in already: Console waits for the radio to start it.");
+        this.seedFromBar();
+        await this.stockOn();
+        this.setRestoreAt(null);
+        this.lines.push("Back on stock, with its menu icons.");
+        return;
       }
-      this.message = "Waiting for the bootloader…";
-      await sleep(1000);
-      const p = await this.reopen(BOOT_BACK_MS);
-      await this.flash(p, this.stockBinx!, "stock's app with its icons");
+      const b = this.backup!;
+      const mark: RestoreAt = { at: "written", sha: this.spiSha(b), name: b.name, uid: b.uid };
+      if (at?.at === "written") {
+        // The backup went back already: the radio waits in its bootloader, or (switched off and on since) runs the
+        // restorer again, which the bootloader wait hands over again
+        this.lines.push("Your backup is written back already: Radtel's firmware is next.");
+        this.seedFromBar();
+      } else {
+        const { link, start } = await this.restorerSession();
+        const plan = new RestorePlan(b.spi, JSON.stringify(start), b.uid || undefined, this.typedUid || undefined);
+        try {
+          const sum: RestoreSummary = JSON.parse(plan.summary());
+          if (sum.confirm_uid) this.confirmUid = sum.confirm_uid;
+          if (sum.problems.length) throw new Error(`${sum.problems.join(" ")} Nothing was written.`);
+          this.writing = true;
+          try {
+            await this.runPlan(link, plan, "Writing the backup back", "A range read back differently: start Back to stock again.", STOPPED_WRITE);
+          } finally {
+            this.writing = false;
+          }
+          this.lines.push(`The backup's ${sum.bytes / 1024} KB written back into Ferrite's ranges and read back (never calibration, the bootloader's fonts or the update area).`);
+          this.setRestoreAt(mark);
+          await this.finish(link);
+        } catch (e) {
+          link.close(); // the restorer keeps running: Back to stock again goes on from it
+          throw e;
+        } finally {
+          plan.free();
+        }
+      }
+      const p = await this.bootloaderBack(at?.at !== "written");
+      await this.flash(p, this.stockBinx!, "Radtel's firmware with stock's menu icons");
+      this.setRestoreAt({ ...mark, at: "stock-in" });
       await this.stockOn();
+      this.setRestoreAt(null);
       this.lines.push("Back on stock, with its menu icons.");
     });
+  }
+
+  /** A step started again after a restart of Console: the RM-08 the top bar found (stock or its bootloader) is where
+   *  the job looks for the radio, not the bar's (no job holds it). */
+  private seedFromBar() {
+    if (this.again || !radio.usbFound) return;
+    this.again = radio.usbFound.open;
+    radio.usbFound = null;
+    radio.error = "";
   }
 
   /** The owner switches the radio on: stock answers the handshake (Console lets it go from its CPS mode again). */
@@ -1486,75 +1724,53 @@ class Rm08Install {
 
   private async stockOn() {
     this.prompt = "The radio switched itself off. Press and hold its power key until the boot screen shows: it starts its stock firmware.";
-    this.message = "Waiting for the stock firmware…";
     this.stockStuck = false;
     this.stockSaid = false;
     this.stockPicked = null;
     const started = performance.now();
-    const end = started + POWER_MS;
     let seen = 0;
     try {
-      return await this.stockWait(end, () => {
-        const now = performance.now();
-        if (now - started > 20_000) this.stockStuck = true;
-        if (now - seen > 10_000) {
-          seen = now;
-          void webHid()
-            ?.getDevices()
-            .then((all) => debugLog(`rm08 stockOn: ${all.length} device(s) this page sees: ${all.map((d) => `${d.productName}${d.opened ? " (open)" : ""}`).join(", ")}`))
-            .catch(() => {});
-        }
-      });
+      await this.waitLoop(
+        "the stock firmware",
+        POWER_MS,
+        async (p) => {
+          try {
+            const t = await this.hello(p);
+            await within(t.close(), 3000, "close").catch(() => {});
+            throw new WaitEnds(new Error("Ferrite answered, not the stock firmware: start Back to stock again."));
+          } catch (e) {
+            if (!(e instanceof UsbOpenError) || e.firmware !== "stock") throw e; // the bootloader's device going, or not up yet
+            await this.release(false);
+            if (e.reopen) radio.usbFound = { firmware: "stock", label: e.label || "USB (RM-08)", open: e.reopen };
+            radio.error = "";
+          }
+        },
+        {
+          timeout: "Radtel's firmware is in, but the radio didn't answer as stock. Switch it on and check its screen.",
+          tick: () => {
+            const now = performance.now();
+            if (now - started > 20_000) this.stockStuck = true;
+            if (now - seen > 10_000) {
+              seen = now;
+              void webHid()
+                ?.getDevices()
+                .then((all) => debugLog(`rm08 stockOn: ${all.length} device(s) this page sees: ${all.map((d) => `${d.productName}${d.opened ? " (open)" : ""}`).join(", ")}`))
+                .catch(() => {});
+            }
+            if (this.stockSaid) {
+              this.lines.push("You saw stock's screen on the radio: done (Console didn't find it on USB).");
+              return { value: undefined };
+            }
+            const port = this.stockPicked;
+            this.stockPicked = null;
+            return port ? { port } : null;
+          },
+        },
+      );
     } finally {
       this.stockStuck = false;
+      this.prompt = "";
     }
-  }
-
-  private async stockWait(end: number, tick: () => void) {
-    while (performance.now() < end) {
-      tick();
-      if (this.stockSaid) {
-        this.prompt = "";
-        this.lines.push("You saw stock's screen on the radio: done (Console didn't find it on USB).");
-        return;
-      }
-      let p: ReportPort;
-      if (this.stockPicked) {
-        p = this.stockPicked;
-        this.stockPicked = null;
-        if (p.reopen) this.again = () => p.reopen!();
-      } else {
-        try {
-          p = await this.reopen(3000);
-        } catch {
-          continue;
-        }
-      }
-      let t: HidTransport | null = null;
-      try {
-        t = await HidTransport.open(p);
-      } catch (e) {
-        debugLog(`rm08 stockOn: ${e instanceof UsbOpenError ? e.firmware : "other"}: ${(e as Error).message}`);
-        if (!(e instanceof UsbOpenError)) {
-          // (a close of a device already gone may never settle)
-          await Promise.race([p.close().catch(() => {}), sleep(2000)]);
-          await sleep(500); // the device that went with the restart, or not up yet
-          continue;
-        }
-        if (e.firmware === "stock") {
-          this.prompt = "";
-          await this.release(false);
-          if (e.reopen) radio.usbFound = { firmware: "stock", label: e.label || "USB (RM-08)", open: e.reopen };
-          radio.error = "";
-          return;
-        }
-        await sleep(500);
-        continue;
-      }
-      await t.close().catch(() => {});
-      throw new Error("Ferrite answered, not the stock firmware: start Back to stock again.");
-    }
-    throw new Error("Stock's firmware is in, but the radio didn't answer as stock. Switch it on and check its screen.");
   }
 }
 

@@ -27,7 +27,8 @@ export type Facts = {
   saved: boolean;
   /** Ferrite's image went in, its parts not yet (a stop, or a reload): Install goes on from there. */
   ferriteIn: boolean;
-  /** Back to stock: the backup, the stock image made from it and the restorer are all there and fit. */
+  /** Back to stock: the backup, the stock image made from it and the restorer are all there and fit (or its kept
+   *  progress needs less: no restorer once the backup is written back, nothing once Radtel's firmware is in). */
   restoreFiles: boolean;
   /** Update: the update file has an RM-08 entry. */
   updateFile: boolean;

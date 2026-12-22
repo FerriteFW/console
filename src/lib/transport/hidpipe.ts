@@ -41,6 +41,9 @@ export class UsbOpenError extends Error {
   reopen?: () => Promise<ReportPort>;
   /** What carried it ("USB (RM-08)", the bridge's name). */
   label = "";
+  /** "silent" from the bootloader's own answer (the app's handshake ACKed, stock's version refused), not from no
+   *  answer at all (off, not up yet, or a device on its way off USB). */
+  bootloader = false;
   constructor(firmware: UsbFirmware, message: string) {
     super(message);
     this.firmware = firmware;
@@ -133,11 +136,11 @@ export class HidLink {
       leave.free();
       // The RM-08's bootloader answers the app's handshake as stock does (an empty ACK), then refuses stock's version
       // request (seen on the bench, Dec 11, 2026, started with EXIT + BAND held): it waits for an update.
-      if (!left)
-        throw new UsbOpenError(
-          "silent",
-          "The RM-08 answered as its bootloader does: it waits for an update (Firmware can update it).",
-        );
+      if (!left) {
+        const e = new UsbOpenError("silent", "The RM-08 answered as its bootloader does: it waits for an update (Firmware can update it).");
+        e.bootloader = true;
+        throw e;
+      }
     }
     if (f === "stock")
       throw new UsbOpenError(f, "This RM-08 runs its stock firmware: Ferrite's link isn't there. Install Ferrite first (Firmware).");

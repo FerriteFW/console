@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { initSync } from "../../src/core-wasm/core.js";
 import { binxPack, binxProblems, Rm08Task } from "../../src/lib/core.ts";
-import { HidLink, HidTransport, UsbOpenError, withId } from "../../src/lib/transport/hidpipe.ts";
+import { HidLink, HidTransport, UsbOpenError, withId, type ReportPort } from "../../src/lib/transport/hidpipe.ts";
 import { FILTERS, WebHidPort, type HIDDeviceLike, type HIDLike } from "../../src/lib/transport/webhid.ts";
 import { backupStock, runJob, updateRm08 } from "../../src/lib/rm08usb.ts";
 import { crc16, decode, encode, FakeRm08, RAM_WINDOWS } from "./fakeRm08.ts";
@@ -75,6 +75,26 @@ test("rm08usb: HidTransport refuses stock and silence, and says which", async ()
   await assert.rejects(HidTransport.open(boot), (e) => e instanceof UsbOpenError && e.firmware === "silent");
   assert.ok(performance.now() - t0 >= 1900, "two handshakes, a second each");
   assert.ok(boot.closed);
+});
+
+test("rm08usb: the bootloader's own answer is told from no answer at all (Back to stock's wait for the bootloader)", async () => {
+  // the bootloader ACKs the app's handshake, then refuses stock's version request: a device that answers nothing
+  // (off, or on its way off USB after the restorer's FINISH) is not it
+  const boot = new FakeRm08("bootloader");
+  boot.bootAnswersCps = true;
+  await assert.rejects(HidTransport.open(boot.port()), (e) => e instanceof UsbOpenError && e.firmware === "silent" && e.bootloader === true);
+  const mute: ReportPort = { label: "", onReport: () => {}, onClose: () => {}, send: async () => {}, close: async () => {} };
+  await assert.rejects(HidTransport.open(mute), (e) => e instanceof UsbOpenError && e.firmware === "silent" && e.bootloader === false);
+});
+
+test("rm08usb: a job on a device whose write never settles fails instead of waiting for good", async () => {
+  // a device on its way off USB (Windows, Dec 20, 2026): its write may never settle
+  const stuck: ReportPort = { label: "", onReport: () => {}, onClose: () => {}, send: () => new Promise<void>(() => {}), close: async () => {} };
+  const task = Rm08Task.flash(binxPack(image(3000)));
+  const t0 = performance.now();
+  await assert.rejects(runJob(stuck, task), /took no report for 5 s/);
+  assert.ok(performance.now() - t0 < 7000);
+  task.free();
 });
 
 test("rm08usb: a lost report from the radio is noticed, the bytes still go on", async () => {
