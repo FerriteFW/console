@@ -480,11 +480,19 @@ pub fn webview_missing_text() -> (&'static str, &'static str) {
     )
 }
 
+/// console#231: whether the webview runtime is there, from what the system reports (`tauri::webview_version`; on
+/// Windows WebView2's `GetAvailableCoreWebView2BrowserVersionString`). An error is missing, and so is an empty
+/// version: older WebView2 loaders answer "found" with no version string when there is none, and the window then fails
+/// to open without a word. A function apart so a test can check it on any platform.
+pub fn webview_found<E>(version: Result<&str, E>) -> bool {
+    version.is_ok_and(|v| !v.trim().is_empty())
+}
+
 /// console#234: the webview runtime is there; if it isn't, says so in a plain system dialog (no webview needed),
 /// offers Microsoft's download page, and returns false so Console exits instead of failing without a word. Built on
 /// every platform (so every build checks it) and called on Windows only, where the runtime can be missing.
 fn webview_ok() -> bool {
-    if tauri::webview_version().is_ok() {
+    if webview_found(tauri::webview_version().as_deref()) {
         return true;
     }
     let (title, text) = webview_missing_text();
@@ -579,6 +587,16 @@ mod tests {
         assert!(title.contains("WebView2"));
         assert!(text.contains("download page") && text.contains("console.ferritefw.dev") && text.contains("Evergreen"));
         assert!(super::WEBVIEW2_URL.starts_with("https://developer.microsoft.com/"));
+    }
+
+    /// console#231: a WebView2 version means found; an error or an empty version (older loaders' "found" with none)
+    /// means missing, so the dialog shows instead of a window that never opens.
+    #[test]
+    fn webview_found_only_with_a_version() {
+        assert!(super::webview_found::<()>(Ok("131.0.2903.112")));
+        assert!(!super::webview_found(Err("HRESULT 0x80070002: not found")));
+        assert!(!super::webview_found::<()>(Ok("")));
+        assert!(!super::webview_found::<()>(Ok("  ")));
     }
 
     /// A save that fails names the path and the system's reason; a permission says what to check; as root, says to

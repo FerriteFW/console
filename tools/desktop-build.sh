@@ -162,7 +162,8 @@ if [ "$what" != linux ]; then
     rm -rf ferrite-console/target/x86_64-pc-windows-msvc/release/bundle
     run ferrite-console-desktop target "npx tauri build --config '$cfg' --runner cargo-xwin --target x86_64-pc-windows-msvc" >"$dir/windows.log" 2>&1
     cp ferrite-console/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe "$out/"
-    # The bare app too: runs without installing (Windows 10 and 11 have the WebView2 runtime it needs).
+    # The bare app too: runs without installing, where the WebView2 runtime is there (Windows 10 and 11 ship it; debloat
+    # scripts and LTSC can lack it: the app then says so, and the setup.exe installs it, console#231).
     cp ferrite-console/target/x86_64-pc-windows-msvc/release/ferrite-console-app.exe "$out/Ferrite Console portable.exe"
     echo "windows: $(( $(date +%s) - t )) s" ) &
   pids+=($!) names+=(windows)
