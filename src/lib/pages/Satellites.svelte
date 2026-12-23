@@ -205,6 +205,14 @@
       <button class="btn quiet" onclick={() => openForm()} disabled={formOpen && editing === null}>Add your own satellite</button>
     </div>
   {/if}
+  {#if satellites.pending}
+    {@const p = satellites.pending}
+    <div class="pg-banner ok" aria-live="polite" data-k="sats-opened">
+      <span>{p.part.satellites.length} {p.part.satellites.length === 1 ? "satellite" : "satellites"} from {p.from}, not used yet. They take the place of your picks here; Write then puts them on the radio.{#if p.unread.length}{' '}Left out, this Console can't read them: {p.unread.join(", ")}.{/if}</span>
+      <button class="btn primary" onclick={() => satellites.take().catch((e) => (satellites.error = (e as Error).message))}>Use them</button>
+      <button class="btn" onclick={() => (satellites.pending = null)}>Discard</button>
+    </div>
+  {/if}
   {#if satellites.pickNote}<div class="pg-banner" role="alert" data-k="pick-note">{satellites.pickNote}</div>{/if}
   {#if customNote}<div class="pg-banner ok" aria-live="polite" data-k="custom-note">{customNote}</div>{/if}
 

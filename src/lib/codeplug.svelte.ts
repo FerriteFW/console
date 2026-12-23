@@ -1,6 +1,6 @@
 // The .ferrite codeplug, Console's one file kind (docs/dev/codeplug-format.md): Save as… gathers every part the
 // pages hold (channels and zones, range presets with their skip lists; Radio Settings, APRS settings, contacts, quick
-// messages, waypoints and DTMF memories when read or opened this session) into
+// messages, waypoints, DTMF memories, pager names and satellites when read or opened this session) into
 // one file; Open… loads each part a file holds into its page as unwritten changes (Write to radio, per page, puts
 // it on the radio). The older per-page `-backup.json` files still open, each into its own page. In the desktop app
 // the file goes through the native save dialog (the shell's `save_file`); in a browser it downloads.
@@ -8,9 +8,11 @@ import { saveAs, saveLine } from "./download";
 import { aprsBackup, backupFile, loadCore, presetsFile, presetsRestore, settingsCodeplugPart } from "./core";
 import { aprsSettings } from "./aprsSettings.svelte";
 import { channels, type ChannelsFile } from "./channels.svelte";
-import { buildCodeplug, codeplugName, PARTS, contactsJson, fingerprint, isZip, manifest, readCodeplug, readContacts, readDtmf, readQuick, readWaypoints, type Part, type Parts, type RadioMeta } from "./codeplug.ts";
+import { buildCodeplug, codeplugName, PARTS, contactsJson, fingerprint, isZip, manifest, readCodeplug, readContacts, readDtmf, readPager, readQuick, readSats, readWaypoints, type Part, type Parts, type RadioMeta } from "./codeplug.ts";
 import { lists, type ListKey } from "./lists.svelte";
 import { contacts } from "./contacts.svelte";
+import { satellites } from "./satellites.svelte";
+import { backedUp } from "./lastbackup.svelte";
 import { partRadio, radio } from "./radio.svelte";
 import type { Kept } from "./prewrite";
 import { settings } from "./settings.svelte";
@@ -24,6 +26,9 @@ function radioMeta(): RadioMeta {
   if (!i) return {};
   return { callsign: i.callsign || undefined, firmware: i.firmware || undefined, build: i.build?.name || undefined };
 }
+
+/** The owner's lists, each a part of its own name. */
+const LISTS = ["quick", "waypoints", "dtmf", "pager"] as const;
 
 /** Every part the pages hold now: the edited tables and records, unwritten changes included. */
 export function gather(saved: string): Parts {
@@ -43,7 +48,9 @@ export function gather(saved: string): Parts {
     parts.contacts = contactsJson([...byCall.values()].sort((a, b) => a.call.localeCompare(b.call)), saved, r);
   }
   // The owner's lists (LINK-54 – LINK-56): when read or opened, with their unwritten changes.
-  for (const k of ["quick", "waypoints", "dtmf"] as const) if (lists[k].any) parts[k] = lists[k].text(saved, r);
+  for (const k of LISTS) if (lists[k].any) parts[k] = lists[k].text(saved, r);
+  // The satellites picked here, with your own (console#253).
+  if (satellites.any) parts.satellites = satellites.text(saved, r);
   return parts;
 }
 
@@ -78,6 +85,13 @@ export async function saveParts(parts: Parts | (() => Promise<Parts>), what = "S
 /** Save as…: everything Console holds, as one .ferrite. */
 export const saveCodeplug = () => saveParts(gather(new Date().toISOString()));
 
+/** One of the owner's lists as the radio holds it now, as its part. */
+async function readList(k: ListKey, saved: string, r: Record<string, string>): Promise<string> {
+  // each list with its own items' type
+  const l = lists[k] as { readRadio(): Promise<never[]>; fileText(list: never[], saved: string, r: Record<string, string>): string };
+  return l.fileText(await l.readRadio(), saved, r);
+}
+
 /** Back up radio…: a fresh read of one page's part (the table and editors are left alone), as a .ferrite holding
  *  only that part. The notice's text. The save dialog (where there is one) comes first, the read after. */
 export function backUp(part: "channels" | "settings" | "aprs" | ListKey): Promise<string> {
@@ -95,12 +109,11 @@ export function backUp(part: "channels" | "settings" | "aprs" | ListKey): Promis
         const { record, extras } = await settings.readRadio();
         return { settings: settingsCodeplugPart(record, extras, saved, r) };
       }
-      if (part === "quick" || part === "waypoints" || part === "dtmf") {
-        const l = lists[part];
-        return { [part]: l.fileText(await l.readRadio(), saved, r) };
+      if (part === "aprs") {
+        const { record, extras } = await aprsSettings.readRadio();
+        return { aprs: aprsBackup(aprsSettings.settingsRec, record, extras, saved, r) };
       }
-      const { record, extras } = await aprsSettings.readRadio();
-      return { aprs: aprsBackup(aprsSettings.settingsRec, record, extras, saved, r) };
+      return { [part]: await readList(part, saved, r) };
     },
     "Backed up",
     part,
@@ -150,6 +163,8 @@ const PART_NAME: Record<Part, string> = {
   quick: "quick messages",
   waypoints: "waypoints",
   dtmf: "DTMF memories",
+  pager: "pager names",
+  satellites: "satellites",
 };
 
 function list(order: readonly Part[], parts: Parts): string {
@@ -181,6 +196,8 @@ function list(order: readonly Part[], parts: Parts): string {
         if (p === "quick") return `quick messages (${readQuick(parts.quick!).messages.filter((q) => q.own).length} your own)`;
         if (p === "waypoints") return `waypoints (${readWaypoints(parts.waypoints!).waypoints.length})`;
         if (p === "dtmf") return `DTMF memories (${readDtmf(parts.dtmf!).memories.length})`;
+        if (p === "pager") return `pager names (${readPager(parts.pager!).names.length})`;
+        if (p === "satellites") return `satellites (${readSats(parts.satellites!).satellites.length})`;
       } catch {
         /* the name alone */
       }
@@ -207,9 +224,17 @@ function loadPart(p: Part, text: string, from: string): string {
       } catch (e) {
         return `${from}: ${(e as Error).message}`;
       }
+    case "satellites":
+      try {
+        satellites.offer(text, from);
+        return "";
+      } catch (e) {
+        return `${from}: ${(e as Error).message}`;
+      }
     case "quick":
     case "waypoints":
     case "dtmf":
+    case "pager":
       return lists[p].loadFile(text, from) ? "" : lists[p].error;
   }
 }
@@ -234,7 +259,11 @@ function partOf(text: string): Part | null {
                   ? "waypoints"
                   : f === "ferrite-console-dtmf"
                     ? "dtmf"
-                    : null;
+                    : f === "ferrite-console-pager-names"
+                      ? "pager"
+                      : f === "ferrite-console-satellites"
+                        ? "satellites"
+                        : null;
   } catch {
     return null;
   }
@@ -242,31 +271,59 @@ function partOf(text: string): Part | null {
 
 export type Opened = { notice: string; parts: Part[]; failed: string[] };
 
-/** Back up everything (console#101): a fresh read of every part the radio gives over the link (channels and zones
- *  with the range presets, settings, APRS settings, quick messages, waypoints, DTMF memories) into one .ferrite; the
- *  pages are left alone. A list the radio's firmware doesn't serve is left out. */
-export function backUpAll(): Promise<string> {
-  return saveParts(
+/** Back up everything (console#101, #253): a fresh read of every part the radio gives over the link into one
+ *  .ferrite; the pages are left alone. A part the radio doesn't give is named in the notice, with why; losing the
+ *  radio stops the backup, and nothing is saved. */
+export async function backUpAll(): Promise<string> {
+  const missing: string[] = [];
+  const uid = radio.info?.uid;
+  const notice = await saveParts(
     async () => {
-      const saved = new Date().toISOString();
+      const at = new Date().toISOString();
       const r = partRadio();
+      const link = radio.connectedLink;
+      if (!link) throw new Error("Connect to a radio first.");
       const parts: Parts = {};
-      const { set, home, presets } = await channels.readRadio();
-      parts.channels = backupFile(set, saved, r, home);
-      if (presets) parts.presets = presetsFile(presets, saved, r);
-      const s = await settings.readRadio();
-      parts.settings = settingsCodeplugPart(s.record, s.extras, saved, r);
-      const a = await aprsSettings.readRadio();
-      parts.aprs = aprsBackup(aprsSettings.settingsRec, a.record, a.extras, saved, r);
-      for (const k of ["quick", "waypoints", "dtmf"] as const) {
-        const l = lists[k];
-        if (l.supported) parts[k] = l.fileText(await l.readRadio(), saved, r);
+      const read = async (what: string, run: () => Promise<void>) => {
+        try {
+          await run();
+        } catch (e) {
+          if (radio.connectedLink !== link) throw e;
+          missing.push(`${what} (${(e as Error).message.replace(/\.$/, "")})`);
+        }
+      };
+      await read("channels, zones and range presets", async () => {
+        const { set, home, presets } = await channels.readRadio();
+        parts.channels = backupFile(set, at, r, home);
+        if (presets) parts.presets = presetsFile(presets, at, r);
+        else missing.push("range presets");
+        if (home === undefined) missing.push("the home channel");
+      });
+      await read(PART_NAME.settings, async () => {
+        const s = await settings.readRadio();
+        parts.settings = settingsCodeplugPart(s.record, s.extras, at, r);
+      });
+      await read(PART_NAME.aprs, async () => {
+        const a = await aprsSettings.readRadio();
+        parts.aprs = aprsBackup(aprsSettings.settingsRec, a.record, a.extras, at, r);
+      });
+      radio.busy = "Reading contacts";
+      try {
+        await read(PART_NAME.contacts, async () => void (parts.contacts = contactsJson(await contacts.readRadio(), at, r)));
+        for (const k of LISTS) await read(PART_NAME[k], async () => void (parts[k] = await readList(k, at, r)));
+        radio.busy = "Reading satellites";
+        await read(PART_NAME.satellites, async () => void (parts.satellites = await satellites.backup(at, r)));
+      } finally {
+        radio.busy = "";
       }
       return parts;
     },
     "Backed up",
     "full",
   );
+  if (notice === saveLine({ status: "cancelled" }, "")) return notice;
+  if (uid) backedUp.note(uid, missing);
+  return missing.length ? `${notice} Not in it, the radio didn't give: ${missing.join("; ")}.` : notice;
 }
 
 /** Open…: a .ferrite (every part it holds) or an older single-part JSON backup, into the pages. Throws (a reason to

@@ -1,5 +1,5 @@
 // The .ferrite codeplug: one zip holding a manifest and the JSON Console already writes for each part (channels and
-// zones, range presets, Radio Settings, APRS settings, APRS contacts, quick messages, waypoints, DTMF memories). Pure: no Svelte state, no DOM (unit-tested in Node:
+// zones, range presets, Radio Settings, APRS settings, APRS contacts, quick messages, waypoints, DTMF memories, pager names, satellites). Pure: no Svelte state, no DOM (unit-tested in Node:
 // tests/unit/codeplug.test.ts). The format is docs/dev/codeplug-format.md in the docs repo; codeplug.svelte.ts
 // gathers the parts from the pages and loads them back.
 import { createZip, readZip } from "./zip.ts";
@@ -10,7 +10,7 @@ export const VERSION = 2;
 /** The most waypoints the radio keeps (GPS-10; 2,032 since layout 3, decision 333). */
 export const WAYPOINTS_MAX = 2032;
 /** The parts, in the order they are written; each is `<part>.json` in the zip. */
-export const PARTS = ["channels", "presets", "settings", "aprs", "contacts", "quick", "waypoints", "dtmf"] as const;
+export const PARTS = ["channels", "presets", "settings", "aprs", "contacts", "quick", "waypoints", "dtmf", "pager", "satellites"] as const;
 export type Part = (typeof PARTS)[number];
 
 /** What the radio said about itself when the file was saved (each only when known). Never its unique ID: codeplugs
@@ -207,8 +207,7 @@ export function readWaypoints(text: string): WaypointsFile {
   return f;
 }
 
-/** The DTMF memories part back, or why not (numbers 1-16, each once). */
-/** DEC-24: the pager names file (Decoders › Pager names): each place set, by number (1-16). */
+/** DEC-24: the pager names part (Decoders › Pager names): each place set, by number (1-16). */
 export const PAGER_FORMAT = "ferrite-console-pager-names";
 export type PagerEntry = { number: number; capcode: number; name: string };
 export type PagerFile = ListFile<typeof PAGER_FORMAT, "names", PagerEntry>;
@@ -227,6 +226,43 @@ export function readPager(text: string): PagerFile {
   return f;
 }
 
+/** The satellites part (console#253). `satellites`: the ones for the radio, each its record as the link carries it
+ *  (LINK-63), hex. `picks`: this Console's picks by catalogue number (SAT-27), null for the default ones; a backup of a
+ *  radio has the ones it held. `own`: the owner's satellites among them as typed (SAT-26), so they can be edited. */
+export const SATS_FORMAT = "ferrite-console-satellites";
+export type SatEntry = { id: number; name: string; record: string };
+export type SatOwn = { tle: string; short: string; tps: { desc: string; mode: string; down: string; up: string; tone: string }[] };
+export type SatsPart = { format: typeof SATS_FORMAT; version: 1; saved: string; radio: Record<string, string>; picks: number[] | null; satellites: SatEntry[]; own: SatOwn[] };
+
+export const hexOf = (b: ArrayLike<number>) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+export const bytesOf = (hex: string) => new Uint8Array((hex.match(/../g) ?? []).map((x) => parseInt(x, 16)));
+
+export function satsJson(picks: number[] | null, sats: { id: number; short: string; record: ArrayLike<number> }[], own: SatOwn[], saved: string, radio: Record<string, string>): string {
+  const f: SatsPart = {
+    format: SATS_FORMAT,
+    version: 1,
+    saved,
+    radio,
+    picks,
+    satellites: sats.map((s) => ({ id: s.id, name: s.short, record: hexOf(s.record) })),
+    own: own.map((c) => ({ tle: c.tle, short: c.short, tps: c.tps.map((t) => ({ desc: t.desc, mode: t.mode, down: t.down, up: t.up, tone: t.tone })) })),
+  };
+  return JSON.stringify(f, null, 2);
+}
+
+/** The satellites part back, or why not (each record is checked again by the core as it's taken, and by the radio). */
+export function readSats(text: string): SatsPart {
+  const f = listFile(text, SATS_FORMAT, "satellites", "satellites") as unknown as SatsPart;
+  if (!f.satellites.every((s) => Number.isInteger(s?.id) && isStr(s?.name) && isStr(s?.record) && /^([0-9a-f]{2})+$/i.test(s.record)))
+    throw new Error("its satellites aren't a list of {id, name, record (hex)}");
+  if (!(f.picks === null || (Array.isArray(f.picks) && f.picks.every((n) => Number.isInteger(n))))) throw new Error("its picks aren't a list of catalogue numbers");
+  const tp = (t: Record<string, unknown>) => ["desc", "mode", "down", "up", "tone"].every((k) => isStr(t?.[k]));
+  if (!Array.isArray(f.own) || !f.own.every((c) => isStr(c?.tle) && isStr(c?.short) && Array.isArray(c?.tps) && c.tps.every((t) => tp(t))))
+    throw new Error("its own satellites aren't a list of {tle, short, tps}");
+  return f;
+}
+
+/** The DTMF memories part back, or why not (numbers 1-16, each once). */
 export function readDtmf(text: string): DtmfFile {
   const f = listFile(text, DTMF_FORMAT, "DTMF memories", "memories") as DtmfFile;
   if (!f.memories.every((m) => Number.isInteger(m?.number) && m.number >= 1 && m.number <= 16 && isStr(m?.symbols) && isStr(m?.name)))

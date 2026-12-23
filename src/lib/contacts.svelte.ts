@@ -44,14 +44,20 @@ class Contacts {
     if (!this.error) this.pending = null;
   }
 
-  async read() {
+  /** The radio's contacts as it holds them now (the page's list is left alone). */
+  async readRadio(): Promise<Contact[]> {
     const link = radio.connectedLink;
-    if (!link) return;
+    if (!link) throw new Error("Connect to a radio first.");
+    const got = await link.readMany(6, 0, MAX);
+    return [...got.values()].map((r) => ({ call: text(r.slice(0, 10)), name: text(r.slice(10, 22)) }));
+  }
+
+  async read() {
+    if (!radio.connectedLink) return;
     this.busy = "Reading contacts";
     this.error = "";
     try {
-      const got = await link.readMany(6, 0, MAX);
-      this.list = [...got.values()].map((r) => ({ call: text(r.slice(0, 10)), name: text(r.slice(10, 22)) }));
+      this.list = await this.readRadio();
       this.loaded = true;
     } catch (e) {
       this.error = `Couldn't read the contacts: ${(e as Error).message}`;

@@ -25,12 +25,21 @@ export function keepStarting(record: ArrayLike<number>, held: ArrayLike<number> 
 /** Two-way: a transponder with an uplink that isn't a beacon (the radio can transmit to it). */
 export const twoWay = (s: PickSat) => s.tps.some((t) => t.up > 0 && t.kind !== "Beacon");
 
-/** The file's satellites with the custom ones: a custom one takes the place of the file's with its number. */
-export function merged<T extends PickSat>(file: T[], custom: T[]): T[] {
+/** SAT-26: a satellite record that looks like one added in a Console rather than the list's own (core/src/sats.rs
+ *  `owners`): status unknown, as Console writes its own, and another name than the list's. */
+export const looksOwn = (s: PickSat & { short: string }, listed: { short: string }) => s.status === "unknown" && s.short !== listed.short;
+
+/** The file's satellites with the custom ones: a custom one takes the place of the file's with its number. Then the
+ *  ones taken from a .ferrite (`opened`, console#253) that neither has, or that look like someone's own version. */
+export function merged<T extends PickSat & { short: string }>(file: T[], custom: T[], opened: T[] = []): T[] {
   const mine = new Map(custom.map((c) => [c.id, c]));
-  const out = file.map((s) => mine.get(s.id) ?? s);
-  const inFile = new Set(file.map((s) => s.id));
-  return [...out, ...custom.filter((c) => !inFile.has(c.id))];
+  const theirs = new Map(opened.map((c) => [c.id, c]));
+  const out = file.map((s) => {
+    const o = theirs.get(s.id);
+    return mine.get(s.id) ?? (o && looksOwn(o, s) ? o : s);
+  });
+  const have = new Set([...file, ...custom].map((s) => s.id));
+  return [...out, ...custom.filter((c) => !file.some((s) => s.id === c.id)), ...opened.filter((c) => !have.has(c.id))];
 }
 
 /**

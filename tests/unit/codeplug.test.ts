@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import {
   buildCodeplug,
+  bytesOf,
   codeplugName,
   contactsJson,
   dtmfJson,
@@ -14,12 +15,16 @@ import {
   isZip,
   manifest,
   PARTS,
+  pagerJson,
   readCodeplug,
   readContacts,
   readDtmf,
+  readPager,
   readQuick,
+  readSats,
   readWaypoints,
   quickJson,
+  satsJson,
   VERSION,
   waypointsJson,
   type Manifest,
@@ -58,7 +63,7 @@ test("the example's manifest is what Console writes", () => {
   // Unknown radio facts are left out, not written empty.
   assert.deepEqual(manifest({ settings: "{}" }, { callsign: "" }, "0.1.0").radio, {});
   assert.deepEqual(manifest({ contacts: "{}", channels: "{}" }, {}, "0.1.0").parts, ["channels", "contacts"], "in PARTS order");
-  assert.deepEqual([...PARTS], ["channels", "presets", "settings", "aprs", "contacts", "quick", "waypoints", "dtmf"]);
+  assert.deepEqual([...PARTS], ["channels", "presets", "settings", "aprs", "contacts", "quick", "waypoints", "dtmf", "pager", "satellites"]);
 });
 
 test("the example's contacts.json is what Console writes", () => {
@@ -161,6 +166,24 @@ test("contacts: written and read back", () => {
   assert.throws(() => readContacts('{"format":"ferrite-console-channels","version":1}'), /not a contacts file/);
 });
 
+test("pager names and satellites (console#253): written, zipped and read back", async () => {
+  const pager = pagerJson([{ number: 3, capcode: 1234567, name: "Fire hall 3" }], "2026-12-23T00:00:00.000Z", {});
+  assert.deepEqual(readPager(pager).names, [{ number: 3, capcode: 1234567, name: "Fire hall 3" }]);
+  const own = { tle: "MYSAT\n1 ...\n2 ...", short: "MYSAT", tps: [{ desc: "", mode: "FM", down: "435.300", up: "", tone: "" }] };
+  const satellites = satsJson([27607, 99900], [{ id: 27607, short: "SO-50", record: [1, 0, 255] }], [own], "2026-12-23T00:00:00.000Z", {});
+  const f = readSats(satellites);
+  assert.deepEqual([f.picks, f.satellites, f.own], [[27607, 99900], [{ id: 27607, name: "SO-50", record: "0100ff" }], [own]]);
+  assert.deepEqual([...bytesOf("0100ff")], [1, 0, 255]);
+  assert.equal(readSats(satsJson(null, [], [], "", {})).picks, null, "the default picks");
+  assert.throws(() => readSats('{"format":"ferrite-console-satellites","version":2,"satellites":[]}'), /newer/);
+  assert.throws(() => readSats(satellites.replace("0100ff", "xyz")), /satellites aren't a list/);
+  const parts = { pager, satellites };
+  const m = manifest(parts, {}, "0.9.19");
+  assert.equal(m.version, 2, "no version bump: an older Console opens the parts it knows and leaves these");
+  const back = await readCodeplug(await bytes(await buildCodeplug(parts, m)));
+  assert.deepEqual(back.parts, parts);
+});
+
 test("names: callsign or radio, then yyyymmdd-hhmm", () => {
   const d = new Date(2026, 9, 30, 14, 12, 59);
   assert.equal(codeplugName("VA7IF", d), "VA7IF-20261030-1412.ferrite");
@@ -192,11 +215,11 @@ test("refused: not a zip, not a codeplug, a newer version, a listed part missing
 });
 
 test("a part this Console doesn't know (added later in the same version) is left alone", async () => {
-  const m = { ...manifest({ contacts: "x" }, {}, "0.1.0"), parts: ["contacts", "satellites"] };
+  const m = { ...manifest({ contacts: "x" }, {}, "0.1.0"), parts: ["contacts", "recordings"] };
   const file = await bytes(await createZip([
     { name: "manifest.json", data: JSON.stringify(m) },
     { name: "contacts.json", data: fx("contacts.json") },
-    { name: "satellites.json", data: "{}" },
+    { name: "recordings.json", data: "{}" },
   ]));
   const back = await readCodeplug(file);
   assert.deepEqual(Object.keys(back.parts), ["contacts"]);

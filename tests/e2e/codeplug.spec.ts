@@ -59,8 +59,10 @@ test("Save as… a .ferrite, discard, Open… it: the table back, unwritten", as
   // The range presets ride along (their own part): loaded in place of the radio's, so nothing changes.
   const presets = await state(page, (f) => f.channels.presets.length as number);
   await expect(page.locator(".toast:not([data-sat-toast])")).toContainText(
-    `Loaded channels (${read.channels.length}) and zones (${read.zones.length}), range presets (${presets}) from ${d.suggestedFilename()}`,
+    `Loaded channels (${read.channels.length}) and zones (${read.zones.length}), range presets (${presets})`,
   );
+  // The satellites this Console read from the radio are the ones in the file: nothing to offer (console#253).
+  expect(await state(page, (f) => (f as any).satellites.pending)).toBeNull();
   expect(await table()).toEqual(edited);
   await expect.poll(() => state(page, (f) => f.channels.pending)).toBe(1);
   await expect(page.locator(".status .dirty")).toContainText("not written: 1 channel changed");

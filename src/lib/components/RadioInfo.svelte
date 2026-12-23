@@ -1,5 +1,6 @@
 <script lang="ts">
   // What the radio said about itself: HELLO and INFO (firmware, build, callsign, the unique ID: LINK-35, LINK-35.1).
+  import { backedUp } from "../lastbackup.svelte";
   import { radio } from "../radio.svelte";
 
   let copied = $state(false);
@@ -49,6 +50,10 @@
       </dd>
       <dt>Holds</dt>
       <dd>{radio.info.channels} channels, {radio.info.zones} zones, {radio.info.presets} presets</dd>
+      {#if backedUp.text}
+        <dt>Backed up</dt>
+        <dd data-k="backed-up" title="Back up everything (Channels & Zones › File)">{backedUp.text}</dd>
+      {/if}
       <dt>Link</dt>
       <dd>{link} · protocol {radio.hello?.protocol ?? "?"}</dd>
     </dl>
