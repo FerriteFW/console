@@ -228,3 +228,31 @@ test("station graphs: what Console recorded, one chart a measure (decision 397)"
   await page.getByRole("button", { name: "Graphs for VA3RTX" }).click();
   await expect(g).toHaveCount(0);
 });
+
+test("console#258: a station's popup stays open past the 15 s timer and other stations' packets", async ({ page }) => {
+  test.skip(onRadio(), "injects events");
+  test.setTimeout(90_000);
+  await page.route(/tile\.openstreetmap\.org/, (r) => r.fulfill({ status: 204 }));
+  await openConsole(page, "aprs-map");
+  await connect(page);
+  await loaded(page);
+  await subscribed(page, 3);
+  await expect(page.locator("[data-map]")).toHaveAttribute("data-map", "ready", { timeout: 20_000 });
+  const stations = page.locator(".leaflet-interactive.aprs-station");
+  const inject = (call: string, lat: number, text: string) =>
+    page.evaluate((p) => (window as any).ferrite.radio.bridgeControl({ inject_event: p }), heardEvent(call, lat, -75.7, text));
+  await inject("VE3POP-1", 45.4, "First");
+  await page.evaluate(() => (location.hash = "#/aprs-map?call=VE3POP-1"));
+  const popup = page.locator(".leaflet-popup-content");
+  await expect(popup).toContainText("First", { timeout: 20_000 });
+  // the same popup element, not one opened again
+  await popup.evaluate((el) => ((el as any).kept = true));
+  const n = await stations.count();
+  await inject("VE3POP-2", 45.5, "Another");
+  await expect(stations).toHaveCount(n + 1);
+  await inject("VE3POP-1", 45.4, "Second");
+  await expect(popup).toContainText("Second");
+  await page.waitForTimeout(16_000);
+  await expect(popup).toContainText("VE3POP-1");
+  expect(await popup.evaluate((el) => !!(el as any).kept)).toBe(true);
+});

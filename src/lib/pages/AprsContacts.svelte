@@ -12,10 +12,12 @@
   let search = $state("");
   let fileInput: HTMLInputElement;
   let note = $state("");
+  /** The contact deleted last: Undo puts it back (console#261). */
+  let deleted = $state<{ call: string; name: string } | null>(null);
 
   $effect(() => {
     if (connected && !c.loaded && !c.busy) void c.read();
-    if (!connected) c.forget();
+    if (!connected) (c.forget(), (deleted = null));
   });
 
   const rows = $derived.by(() => {
@@ -33,6 +35,18 @@
   async function rename(x: { call: string; name: string }, e: Event) {
     const v = cleanName((e.currentTarget as HTMLInputElement).value);
     if (v !== x.name) await c.write([{ call: x.call, name: v }]);
+  }
+
+  async function del(x: { call: string; name: string }) {
+    const was = { call: x.call, name: x.name };
+    await c.write([], [was.call]);
+    deleted = c.error ? null : was;
+  }
+
+  async function undo() {
+    const was = deleted;
+    if (was) await c.write([was]);
+    if (!c.error) deleted = null;
   }
 
   async function pick(e: Event) {
@@ -66,6 +80,7 @@
     {:else if c.loaded}
       <span>{c.list.length} of {MAX} contacts.</span>
       {#if note}<span>{note}</span>{/if}
+      {#if deleted}<span>Deleted {deleted.call}.</span><button class="btn quiet" onclick={undo}>Undo</button>{/if}
     {:else if !connected}
       <span>Connect to see the radio's contacts.</span>
     {/if}
@@ -104,7 +119,7 @@
             <tr>
               <td class="mono">{x.call}</td>
               <td><input class="pg-field cell" value={x.name} maxlength="12" aria-label="Name of {x.call}" onchange={(e) => rename(x, e)} disabled={!!c.busy} /></td>
-              <td><button class="btn quiet" disabled={!!c.busy} onclick={() => c.write([], [x.call])}>Delete</button></td>
+              <td><button class="btn quiet" disabled={!!c.busy} onclick={() => del(x)}>Delete</button></td>
             </tr>
           {:else}
             <tr><td colspan="3" class="dim">No contacts{search ? " match" : " yet"}.</td></tr>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { modal } from "../modal";
   import WritesNote from "../components/WritesNote.svelte";
   // Channels & Zones (NeonPlug's editor, in Ferrite's look): the radio's channels and zones read into a table (by
   // itself when the page opens on a connected radio), the core columns edited in place and every field in the side
@@ -384,6 +385,19 @@
     for (const c of shown) on ? selected.add(c.number) : selected.delete(c.number);
   }
 
+  /** console#261: ticked rows the filter hides are named before they go; one picked by itself just goes. */
+  function askRemove(nums: number[]) {
+    const seen = new Set(shown.map((c) => c.number));
+    const hidden = nums.filter((n) => !seen.has(n)).length;
+    if (!hidden) return remove(nums);
+    ask = {
+      text: `Delete ${plural(nums.length, "channel")}? ${hidden === nums.length ? (hidden === 1 ? "It is" : "All are") : hidden === 1 ? "1 is" : `${hidden} are`} hidden by the filter.`,
+      sub: "Undo brings them back.",
+      yes: "Delete",
+      run: () => remove(nums),
+    };
+  }
+
   function remove(nums: number[]) {
     const n = channels.deleteChannels(nums);
     for (const x of nums) selected.delete(x);
@@ -464,7 +478,7 @@
     } else if ((e.key === "Delete" || e.key === "Backspace") && !e.ctrlKey && !e.metaKey && !e.altKey && tab === "channels" && !typing && !dialogUp && selected.size && !busy) {
       // Delete or Backspace deletes the ticked channels (undoable from the notice or Ctrl/Cmd+Z, as the bar's Delete)
       e.preventDefault();
-      remove([...selected]);
+      askRemove([...selected]);
     }
   }
 </script>
@@ -489,7 +503,7 @@
         class:primary={pending > 0}
         disabled={!connected || busy || !pending || !!radio.writeRefusal}
         onclick={write}
-        title={radio.writeRefusal ?? (connected ? "Backs the radio up to a file, shows what changes, then writes on your OK" : "Connect a radio to write")}
+        title={radio.writeRefusal ?? (connected ? "Reads the radio first (the copy is kept until Console closes), shows what changes, then writes on your OK" : "Connect a radio to write")}
       >
         Write to radio{#if pending}&nbsp;({plural(pending, "change")}){/if}
       </button>
@@ -679,7 +693,7 @@
             >
             <span class="spacer"></span>
             <button class="btn quiet" onclick={() => selected.clear()}>Clear</button>
-            <button class="btn danger" onclick={() => remove([...selected])}>Delete {selected.size}</button>
+            <button class="btn danger" onclick={() => askRemove([...selected])}>Delete {selected.size}</button>
           </div>
         {/if}
         <div class="work" class:with-panel={!!active}>
@@ -819,7 +833,7 @@
       onclick={() => {
         const nums = group; // read first: `group` follows rowMenu, gone once closed
         rowMenu = null;
-        remove(nums);
+        nums.length > 1 ? askRemove(nums) : remove(nums);
       }}><b>Delete{group.length > 1 ? ` ${group.length} selected` : ""}</b><span>Undo from the notice, or Ctrl+Z</span></button
     >
   </div>
@@ -828,7 +842,7 @@
 {#if moveAsk}
   {@const m = moveAsk}
   <div class="overlay" role="presentation">
-    <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="move-title">
+    <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="move-title" use:modal={() => (moveAsk = null)}>
     <form
       class="moveform"
       onsubmit={(e) => {
@@ -859,7 +873,7 @@
 
 {#if ask}
   <div class="overlay" role="presentation">
-    <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="ask-title">
+    <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="ask-title" use:modal={() => (ask = null)}>
       <h2 id="ask-title">{ask.text}</h2>
       <p class="sub">{ask.sub ?? "They aren't on the radio yet. Write them first, or save the table to a file, to keep them."}</p>
       <div class="actions">

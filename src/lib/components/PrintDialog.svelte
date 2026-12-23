@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { modal } from "../modal";
   // Print (console#243, #49): the table's channels as a printed list, one compact table per zone, to take along.
   // Pick the zones, see the page, then the system's print dialog: window.print() in a browser; in the desktop app on
   // macOS Tauri's own window.print (the webview's print operation; core:webview:allow-print in the capabilities).
@@ -89,7 +90,7 @@
 {/snippet}
 
 <div class="overlay" role="presentation">
-  <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="print-title">
+  <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="print-title" use:modal>
     <div class="side">
       <h2 id="print-title">Print channels</h2>
       <label class="field">

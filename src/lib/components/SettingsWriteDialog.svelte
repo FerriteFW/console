@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { modal } from "../modal";
   // A settings write's steps: the backup read (kept in memory, LINK-21.2), the diff with ferrite's own dry run, the write on
   // confirm, and the read back. For Radio Settings, and for APRS settings (`store`, `what`).
   import { settings, type SettingsWriteStep } from "../settings.svelte";
@@ -17,7 +18,7 @@
 
 {#if w}
   <div class="overlay" role="presentation">
-    <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="swrite-title">
+    <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="swrite-title" use:modal={w.step === "review" || w.step === "done" ? () => store.closeWrite() : undefined}>
       <h2 id="swrite-title">Write {what} to the radio</h2>
 
       {#if w.step === "backup"}

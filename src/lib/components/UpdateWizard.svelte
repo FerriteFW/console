@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { modal } from "../modal";
   import { videos } from "../videos.svelte";
   // While the update runs (about two minutes), a feature video from ferritefw.dev, muted: the one the website's video
   // list names for updates (videos.svelte.ts), so each release can change it. Offline or none: nothing shows.
@@ -68,7 +69,7 @@
 <svelte:window onkeydown={keydown} />
 
 <div class="overlay">
-  <div class="panel" role="dialog" aria-modal="true" aria-labelledby="upd-title">
+  <div class="panel" role="dialog" aria-modal="true" aria-labelledby="upd-title" use:modal>
     <h2 id="upd-title">Update Ferrite</h2>
     <ol class="steps" aria-label="Steps">
       {#each ["Check", "Update", "Done"] as name, i (name)}

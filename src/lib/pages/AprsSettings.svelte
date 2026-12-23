@@ -86,7 +86,7 @@
         class="btn primary"
         disabled={!connected || busy || !s.record || !s.lengthOk || !!radio.writeRefusal}
         onclick={() => s.startWrite()}
-        title={radio.writeRefusal ?? "Backs the radio's APRS settings up to a file, shows what changes, then writes on your OK"}
+        title={radio.writeRefusal ?? "Reads the radio's APRS settings first (the copy is kept until Console closes), shows what changes, then writes on your OK"}
       >
         Write to radio…
       </button>

@@ -154,7 +154,7 @@
           class="btn primary"
           disabled={!connected || busy || !settings.record || !settings.lengthOk || !!radio.writeRefusal}
           onclick={() => settings.startWrite()}
-          title={radio.writeRefusal ?? "Backs the radio's settings up to a file, shows what changes, then writes on your OK"}
+          title={radio.writeRefusal ?? "Reads the radio's settings first (the copy is kept until Console closes), shows what changes, then writes on your OK"}
         >
           Write to radio…
         </button>

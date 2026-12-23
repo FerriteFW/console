@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { modal } from "../modal";
   // The desktop app's port and radio picker (picker.svelte.ts): inside the welcome (`inline`) when Cable or Bluetooth
   // was pressed there, else its own modal, drawn at the app's top level so nothing can cover it.
   import { picker } from "../picker.svelte";
@@ -63,7 +64,7 @@
     <div class="pick inline" role="group" aria-label={title}>{@render body()}</div>
   {:else}
     <div class="overlay">
-      <div class="pick" role="dialog" aria-modal="true" aria-label={title}>{@render body()}</div>
+      <div class="pick" role="dialog" aria-modal="true" aria-label={title} use:modal>{@render body()}</div>
     </div>
   {/if}
 {/if}

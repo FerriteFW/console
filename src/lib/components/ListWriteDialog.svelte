@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { modal } from "../modal";
   // A list's write (quick messages, waypoints, DTMF memories): the backup read (kept in memory, LINK-21.2), the diff with
   // ferrite's own checks, the records on confirm, and the read back.
   import type { ListChange, ListWriteStep } from "../lists.svelte";
@@ -30,7 +31,7 @@
 
 {#if w}
   <div class="overlay" role="presentation">
-    <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="lwrite-title">
+    <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="lwrite-title" use:modal={w.step === "review" || w.step === "done" ? () => store.closeWrite() : undefined}>
       <h2 id="lwrite-title">Write {store.noun} to the radio</h2>
 
       {#if w.step === "backup"}

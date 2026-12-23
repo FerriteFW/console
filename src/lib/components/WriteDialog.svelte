@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { modal } from "../modal";
   // The write's steps: the backup read (kept in memory, LINK-21.2), the diff with ferrite's own checks, the write on confirm,
   // and the read back.
   import { channels, writeCount, type Lost } from "../channels.svelte";
@@ -73,7 +74,7 @@
 
 {#if w}
   <div class="overlay" role="presentation">
-    <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="write-title">
+    <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="write-title" use:modal={w.step === "review" || w.step === "done" ? () => channels.closeWrite() : undefined}>
       <h2 id="write-title">Write to the radio</h2>
 
       {#if w.step === "backup"}

@@ -82,3 +82,26 @@ test("the Find box's filters choose the rows shown; Simplex clears the ticked ro
   expect([c1.duplex, c1.offset]).toEqual(["", ""]);
   await p.close();
 });
+
+test("console#261: Delete names the ticked rows a filter hides, and asks first", async ({ browser }) => {
+  const p = await browser.newPage();
+  await fill(p);
+  for (const n of [1, 2, 3]) await row(p, n).getByRole("checkbox", { name: `Select channel ${n}` }).check();
+  await p.getByPlaceholder(/^Find/).first().fill("TOWER");
+  await expect(row(p, 1)).toHaveCount(0);
+  const ask = p.getByRole("dialog", { name: "Delete 3 channels? 2 are hidden by the filter." });
+  await p.getByRole("button", { name: "Delete 3" }).click();
+  await expect(ask).toBeVisible();
+  await ask.getByRole("button", { name: "Cancel" }).click();
+  expect((await table(p)).channels.length).toBe(4);
+  // the key asks too; Esc there closes the question and keeps the ticks
+  await p.locator("body").click({ position: { x: 2, y: 2 } });
+  await p.keyboard.press("Delete");
+  await expect(ask).toBeVisible();
+  await p.keyboard.press("Escape");
+  await expect(ask).toHaveCount(0);
+  await p.getByRole("button", { name: "Delete 3" }).click();
+  await ask.getByRole("button", { name: "Delete", exact: true }).click();
+  expect((await table(p)).channels.map((c) => c.number)).toEqual([4]);
+  await p.close();
+});
