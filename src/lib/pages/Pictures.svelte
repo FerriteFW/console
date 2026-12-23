@@ -1,14 +1,14 @@
 <script lang="ts">
   import WritesNote from "../components/WritesNote.svelte";
   // SSTV pictures (ferrite manual chapter 27a, SSTV-4): two pictures to send, each picked here, cropped to 320 x 256
-  // and written to the radio over the cable; the received ones, read from the radio (either link) and saved as PNG.
+  // and written to the radio over the cable (the RM-08: its USB); the received ones, read from the radio (either link) and saved as PNG.
   import { canWrite, canWriteSlot, pictures, type Slot } from "../pictures.svelte";
   import { radio } from "../radio.svelte";
   import { saveBlob } from "../codeplug.svelte";
   import { complete, coverRect, fromRgb565, H, KIND_RECEIVED, KIND_SEND, modeName, nameOf, PICTURES_FROM, RECEIVING, SEND_SLOTS, toRgb565, TWO_SEND_FROM, W } from "../sstv";
 
   const connected = $derived(radio.phase === "connected");
-  const cable = $derived(radio.kind === "cable");
+  const cable = $derived(radio.wired);
   // LINK-61: before 0.9.6 a raw write there starts an update, so the slots to send are shown read-only there
   const writable = $derived(!connected || canWrite());
   const busy = $derived(!!pictures.busy || !!radio.busy);
@@ -104,7 +104,7 @@
   <section aria-label="Pictures to send">
     <h3>To send</h3>
     <p class="sub small">
-      Two pictures the radio can send (MENU 0 3 7, ◀▶ to the one to send), besides its test card. Pick a picture for either. A picture is cropped to fill 320 x 256. Writing goes over the cable only.
+      Two pictures the radio can send (MENU 0 3 7, ◀▶ to the one to send), besides its test card. Pick a picture for either. A picture is cropped to fill 320 x 256. Writing goes over the cable only, not Bluetooth.
     </p>
     {#if !writable}<div class="pg-banner warn" data-k="needs-version">Writing pictures needs Ferrite {PICTURES_FROM} or newer.</div>{/if}
     <div class="grid">

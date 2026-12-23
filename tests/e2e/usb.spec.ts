@@ -90,6 +90,28 @@ test("usb: an RM-08 over USB: connects, is an RM-08, shows its landscape screen 
   await shot(page, info, "usb-rm08-channels");
 });
 
+test("usb: a picture to send is written over the RM-08's USB, as over the cable", async ({ page }) => {
+  test.setTimeout(180_000);
+  b = await startRm08Bridge("ferrite");
+  await open(page, b.url, "sstv");
+  await bridge(page);
+  await expect(status(page)).toContainText("Connected: Bridge (RM-08 USB", { timeout: 20_000 });
+  const png = await page.evaluate(() => {
+    const c = document.createElement("canvas");
+    [c.width, c.height] = [320, 256];
+    const g = c.getContext("2d")!;
+    g.fillStyle = "#c03020";
+    g.fillRect(0, 0, 320, 128);
+    return c.toDataURL("image/png").split(",")[1];
+  });
+  await page.getByLabel("Picture to send 1").setInputFiles({ name: "cq.png", mimeType: "image/png", buffer: Buffer.from(png, "base64") });
+  const slot = page.getByRole("region", { name: "Pictures to send" }).locator('[data-slot="0"]');
+  const write = slot.getByRole("button", { name: "Write to radio" });
+  await expect(write).toBeEnabled();
+  await write.click();
+  await expect(page.getByText(/^Wrote ".*" as picture 1 to send\.$/)).toBeVisible({ timeout: 150_000 });
+});
+
 test("usb: the connect choices: the RM-08's USB where WebHID is", async ({ page }, info) => {
   await noSaveDialog(page);
   await noPick(page);
