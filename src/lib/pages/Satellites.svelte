@@ -170,7 +170,7 @@
       <button class="btn quiet" disabled={satellites.loadingFile} onclick={() => satellites.loadFile(true)} title="Fetch the satellite list again">Reload list</button>
     </div>
     <div class="grp">
-      <label class="check" title="On each connect, the satellites on the radio get fresh elements when the list is newer (at most once a day); none is added or removed">
+      <label class="check" title="On each connect, the satellites on the radio get fresh elements when the list is newer (at most once a day); none is added or removed. A radio with no satellites gets the ones picked here">
         <input type="checkbox" checked={satellites.auto} onchange={(e) => (satellites.auto = e.currentTarget.checked)} />
         Keep satellites up to date
       </label>

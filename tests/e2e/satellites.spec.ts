@@ -105,7 +105,7 @@ test("the list: only what an FM handheld can work, all written, with the clock a
   await shot(page, info_, "satellites-02-written");
 });
 
-test("SAT-21: a connect gives the radio's satellites fresh elements when the list is newer, once a day; a radio with none stays so", async ({ page }) => {
+test("SAT-21: a connect gives the radio's satellites fresh elements when the list is newer, once a day; a radio with none gets the picks", async ({ page }) => {
   let body = file("2026-10-30");
   await serveSats(page, () => body);
   await openConsole(page, "satellites");
@@ -141,16 +141,29 @@ test("SAT-21: a connect gives the radio's satellites fresh elements when the lis
   await expect(toast).toHaveCount(0);
   expect((await info(page))!.written).toBe(written);
 
-  // A radio holding none, a day later: nothing is put on it; the page says what Write does.
-  await page.evaluate(() => (window as any).ferrite.radio.connectedLink.writeRecords(12, [{ index: 0xffff, record: new Uint8Array() }]));
+  // A radio holding none, with Keep satellites up to date off: nothing is put on it; the page says what Write does.
+  const clear = () => page.evaluate(() => (window as any).ferrite.radio.connectedLink.writeRecords(12, [{ index: 0xffff, record: new Uint8Array() }]));
+  const auto = (on: boolean) => page.evaluate((v) => ((window as any).ferrite.satellites.auto = v), on);
+  await clear();
   await disconnect(page);
-  await page.clock.setSystemTime(Date.now() + 4 * day * 1000);
   await openConsole(page, "satellites");
+  await expect(listRows(page)).toHaveCount(5);
+  await page.getByRole("checkbox", { name: /^Pick / }).first().uncheck();
+  await auto(false);
   await ready(page);
   await page.waitForTimeout(1000);
   await expect(toast).toHaveCount(0);
   expect(await held(page)).toEqual([]);
   await expect(page.locator('[data-k="radio-state"]')).toContainText("The radio holds no satellites yet: Write puts your picks on it.");
+  await disconnect(page);
+
+  // With it on, a connect puts the picks on it: the four still ticked, not the whole list.
+  await auto(true);
+  const picks = await state(page, (f: any) => f.satellites.pickedIds as number[]);
+  expect(picks.length).toBe(4);
+  await connect(page);
+  await expect(toast).toContainText("The radio held no satellites: put your 4 picks on it (data of 2026-11-02).", { timeout: long });
+  expect((await held(page))!.map((s) => s.id)).toEqual(picks);
 });
 
 test("SAT-23: one list sorted by next pass; the map shows the satellite picked in its menu or a row clicked", async ({ page }) => {

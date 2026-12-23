@@ -5,7 +5,8 @@
 // satellites (clear all, records 0..n-1 in order), then the info record with the WMM2025 declination at the radio's
 // position. With "Keep satellites up to date" on, a connect gives the satellites the radio holds the file's fresh
 // elements, each in its own place (SAT-21, console#259: at most once a day): it never adds or removes one, as this
-// computer may not know the radio's (picks and own satellites stay on the computer they were made on). A satellite the
+// computer may not know the radio's (picks and own satellites stay on the computer they were made on). Only a radio
+// with none at all gets the picks then. A satellite the
 // radio holds that isn't listed here stays on it, on a Write too, until it is unticked.
 import { untrack } from "svelte";
 import {
@@ -571,7 +572,8 @@ class Satellites {
   /**
    * SAT-21, on each connect (console#259): the satellites the radio holds get the file's fresh elements when the file is
    * newer than its data and Console last wrote them more than a day ago. Each goes in its own place: none is added or
-   * removed, and your own and ones the file doesn't have stay as they are. No prompt; a toast says so. Quiet when
+   * removed, and your own and ones the file doesn't have stay as they are. A radio with no satellites at all (new, or
+   * reset) gets the picks (Alex, Dec 23, 2026). No prompt; a toast says so. Quiet when
    * anything fails (the page shows errors when opened).
    */
   async connected(link: Link) {
@@ -600,6 +602,15 @@ class Satellites {
       const held = this.held ?? [];
       const f = await this.loadFile(true);
       if (!f || radio.connectedLink !== link) return;
+      if (!this.places.length) {
+        // A new or reset radio: the picks, as Write would put them on it.
+        const rows = this.toWrite;
+        if (!rows.length || this.tooMany) return;
+        radio.busy = this.busy = `Writing ${rows.length} satellites`;
+        await this.writeOn(link, this.records(rows), f.built);
+        this.toast = `The radio held no satellites: put your ${rows.length} ${rows.length === 1 ? "pick" : "picks"} on it (data of ${f.built_text}).`;
+        return;
+      }
       if (!held.length || !satsSyncDue(f.built, true, this.info, nowS())) return;
       const mine = this.customIds;
       const now = this.places.filter((p) => p.row && !mine.has(p.row.id));
