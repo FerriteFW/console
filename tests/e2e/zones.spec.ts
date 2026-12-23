@@ -3,7 +3,7 @@
 // each written (backup and diff first) and read back, then put back. On the simulator only: the tests renumber
 // channels and set the home channel, which a radio's owner wouldn't want done by a test.
 import { type Page } from "@playwright/test";
-import { connect, disconnect, expect, onRadio, openConsole, shot, state, test } from "./helpers";
+import { connect, disconnect, expect, onRadio, openConsole, saveKept, shot, state, test } from "./helpers";
 
 let page: Page;
 const long = () => (onRadio() ? 120_000 : 30_000);
@@ -168,6 +168,40 @@ test.describe.serial("zones", () => {
     await toolbar().getByRole("button", { name: /Undo/ }).click();
     expect(await home()).toBe(upper.number);
     expect(await state(page, (f) => f.channels.pending)).toBe(0);
+  });
+
+  // console#257: the write's backup held the channels, not the home channel, which then named another channel.
+  test("Put the radio back restores the home channel too, and the .ferrite carries it", async () => {
+    const before = await table();
+    // The home channel somewhere in the middle; a channel inserted above it renumbers it.
+    const i = before.channels.findIndex((c, k, all) => k > 0 && all[k - 1].number === c.number - 1);
+    const was = before.channels[i];
+    await cmd(`home ${was.number}`);
+    await readRadio();
+    expect(await home()).toBe(was.number);
+    await page.evaluate((at) => (window as any).ferrite.channels.insertAt(at), was.number);
+    expect(await home()).toBe(was.number + 1);
+    await toolbar().getByRole("button", { name: /^Write to radio/ }).click();
+    const saved = await saveKept(page, dialog(), "home-kept.ferrite", "channels");
+    expect.soft(saved.file.home).toBe(was.number);
+    await dialog().getByRole("button", { name: /^Write \d+ changes?$/ }).click();
+    await expect(dialog()).toContainText("Read back: the radio holds the table.", { timeout: 30_000 });
+    // Put back: the diff names the home channel, and it is the one it was.
+    await dialog().getByRole("button", { name: "Put the radio back" }).click();
+    await expect(dialog().locator("li.home b")).toHaveText(String(was.number), { timeout: 30_000 });
+    await dialog().getByRole("button", { name: /^Write \d+ changes?$/ }).click();
+    await expect(dialog()).toContainText("Read back: the radio holds the table.", { timeout: 30_000 });
+    await dialog().getByRole("button", { name: "Close" }).click();
+    await readRadio();
+    expect(await home()).toBe(was.number);
+    expect(JSON.stringify(await table())).toBe(JSON.stringify(before));
+    // The saved file, opened: the same home channel, nothing to write.
+    await cmd("home none");
+    await readRadio();
+    await page.locator('input[type=file][accept^=".json"]').setInputFiles(saved.path);
+    await expect.poll(home).toBe(was.number);
+    expect(await state(page, (f) => f.channels.pending)).toBe(1);
+    await page.evaluate(() => (window as any).ferrite.channels.revert());
   });
 
   test("delete a zone: with its channels (asked first, one undo), or keeping them", async () => {

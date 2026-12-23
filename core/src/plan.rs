@@ -477,8 +477,17 @@ pub struct Backup {
     /// The radio it came from: firmware, callsign, unique ID text (whatever the caller knew).
     #[serde(default)]
     pub radio: BTreeMap<String, String>,
+    /// CHAN-17: the radio's home channel (as people see it), `null` for none; left out when it wasn't known. No version
+    /// bump: a Console from before it leaves it alone (console#257).
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "home_given")]
+    pub home: Option<Option<u16>>,
     pub zones: Vec<BackupRecord>,
     pub channels: Vec<BackupRecord>,
+}
+
+/// `home` as given: `null` is a radio with no home channel, not a file that doesn't say.
+fn home_given<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option<u16>>, D::Error> {
+    Option::<u16>::deserialize(d).map(Some)
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -519,14 +528,25 @@ pub(crate) fn unhex(s: &str) -> Option<Vec<u8>> {
     (0..s.len()).step_by(2).map(|i| u8::from_str_radix(s.get(i..i + 2)?, 16).ok()).collect()
 }
 
-/// The set as a backup file (pretty JSON).
+/// The set as a backup file (pretty JSON), its home channel not known.
 pub fn backup(set: &Set, saved: &str, radio: BTreeMap<String, String>) -> Result<String, Problem> {
+    backup_with_home(set, saved, radio, None)
+}
+
+/// The set as a backup file with the radio's home channel (`Some(None)`: it has none; `None`: not known).
+pub fn backup_with_home(
+    set: &Set,
+    saved: &str,
+    radio: BTreeMap<String, String>,
+    home: Option<Option<u16>>,
+) -> Result<String, Problem> {
     let (zones, chans) = set.parts()?;
     let b = Backup {
         format: BACKUP_FORMAT.into(),
         version: BACKUP_VERSION,
         saved: saved.into(),
         radio,
+        home,
         zones: zones
             .iter()
             .zip(&set.zones)
@@ -607,6 +627,18 @@ mod tests {
         let mut c = ChanView::new(20, 44_600_000);
         c.name = "Calling 70 cm".into();
         Set { zones: vec![z1, z2], channels: vec![a, b, c] }
+    }
+
+    /// CHAN-17 (console#257): the home channel in the channels part: a number, none (`null`) and not known (left out)
+    /// each come back as they went in; a file from before it says nothing of it.
+    #[test]
+    fn the_backup_keeps_the_home_channel() {
+        for home in [Some(Some(10)), Some(None), None] {
+            let text = backup_with_home(&base(), "now", BTreeMap::new(), home).unwrap();
+            let (set, b) = restore(&text).unwrap();
+            assert_eq!((set, b.home), (base(), home), "{text}");
+            assert_eq!(text.contains("\"home\""), home.is_some());
+        }
     }
 
     #[test]

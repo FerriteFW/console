@@ -86,9 +86,10 @@ export function backUp(part: "channels" | "settings" | "aprs" | ListKey): Promis
       const saved = new Date().toISOString();
       const r = partRadio();
       if (part === "channels") {
-        const { set, presets } = await channels.readRadio();
-        // The range presets are read with the channels, so they go with them.
-        return presets ? { channels: backupFile(set, saved, r), presets: presetsFile(presets, saved, r) } : { channels: backupFile(set, saved, r) };
+        const { set, home, presets } = await channels.readRadio();
+        // The home channel and the range presets are read with the channels, so they go with them.
+        const text = backupFile(set, saved, r, home);
+        return presets ? { channels: text, presets: presetsFile(presets, saved, r) } : { channels: text };
       }
       if (part === "settings") {
         const { record, extras } = await settings.readRadio();
@@ -250,8 +251,8 @@ export function backUpAll(): Promise<string> {
       const saved = new Date().toISOString();
       const r = partRadio();
       const parts: Parts = {};
-      const { set, presets } = await channels.readRadio();
-      parts.channels = backupFile(set, saved, r);
+      const { set, home, presets } = await channels.readRadio();
+      parts.channels = backupFile(set, saved, r, home);
       if (presets) parts.presets = presetsFile(presets, saved, r);
       const s = await settings.readRadio();
       parts.settings = settingsCodeplugPart(s.record, s.extras, saved, r);

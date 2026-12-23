@@ -79,6 +79,9 @@
         {#if w.drifted}
           <p class="note">The radio changed since the table was read: this diff is against the radio as it is now.</p>
         {/if}
+        {#if w.noHome}
+          <p class="note">The radio didn't give its home channel: it stays as it is.</p>
+        {/if}
         {#if problems.length}
           <div class="problems">
             <b>The radio would refuse {problems.length === 1 ? "this" : "these"}; fix {problems.length === 1 ? "it" : "them"} first:</b>

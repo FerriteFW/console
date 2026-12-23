@@ -336,8 +336,11 @@ export const positionFromRecord = (rec: Uint8Array): [number, number] | null => 
   return p ? JSON.parse(p) : null;
 };
 export const writePlan = (base: ChannelSet, want: ChannelSet): Plan => JSON.parse(wasm.write_plan(js(base), js(want)));
-export const backupFile = (set: ChannelSet, saved: string, radio: Record<string, string>) => wasm.backup_file(js(set), saved, js(radio));
-export const restoreFile = (text: string): { set: ChannelSet; saved: string; radio: Record<string, string> } =>
+/** The channels part; `home` the home channel with it (CHAN-17: null none, undefined not known, and left out). */
+export const backupFile = (set: ChannelSet, saved: string, radio: Record<string, string>, home?: number | null) =>
+  wasm.backup_file(js(set), saved, js(radio), home === undefined ? "" : js(home));
+/** `home` is there only when the file says it (a file from before console#257 doesn't). */
+export const restoreFile = (text: string): { set: ChannelSet; saved: string; radio: Record<string, string>; home?: number | null } =>
   JSON.parse(wasm.restore_file(text));
 /** A CHIRP CSV file, the channels written, and what didn't go in (issue #85): left out by number, priority lost. */
 export type ChirpExport = { text: string; channels: number; left_out: number[]; lost_priority: number[]; notes: string[] };

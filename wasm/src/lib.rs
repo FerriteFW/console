@@ -482,19 +482,25 @@ pub fn write_plan(base: &str, want: &str) -> Result<String, JsError> {
     Ok(json(&plan::plan(&b, &w)))
 }
 
-/// The set as a backup file's text. `radio` is JSON `{firmware, callsign, uid, ...}`.
+/// The set as a backup file's text. `radio` is JSON `{firmware, callsign, uid, ...}`; `home` the home channel (CHAN-17)
+/// as JSON: a number, `null` for none, or "" when it isn't known.
 #[wasm_bindgen]
-pub fn backup_file(set: &str, saved: &str, radio: &str) -> Result<String, JsError> {
+pub fn backup_file(set: &str, saved: &str, radio: &str, home: &str) -> Result<String, JsError> {
     let s: plan::Set = from_json(set, "set")?;
     let r = from_json(radio, "radio")?;
-    plan::backup(&s, saved, r).map_err(|p| JsError::new(&format!("{} {}: {}", p.what, p.number, p.error)))
+    let home = if home.is_empty() { None } else { Some(from_json::<Option<u16>>(home, "home")?) };
+    plan::backup_with_home(&s, saved, r, home).map_err(|p| JsError::new(&format!("{} {}: {}", p.what, p.number, p.error)))
 }
 
-/// A backup file back to `{set, saved, radio}`, or why not.
+/// A backup file back to `{set, saved, radio}` and `home` when the file says (a number, or null for none), or why not.
 #[wasm_bindgen]
 pub fn restore_file(text: &str) -> Result<String, JsError> {
     let (set, b) = plan::restore(text).map_err(|e| JsError::new(&e))?;
-    Ok(serde_json::json!({ "set": set, "saved": b.saved, "radio": b.radio }).to_string())
+    let mut out = serde_json::json!({ "set": set, "saved": b.saved, "radio": b.radio });
+    if let Some(h) = b.home {
+        out["home"] = h.into();
+    }
+    Ok(out.to_string())
 }
 
 /// The set's channels as a CHIRP CSV file: `{text, channels, left_out, lost_priority, notes}` (issue #85: what

@@ -77,7 +77,7 @@ type Snap = { set: ChannelSet; home: Home; presets: Preset[] };
 type Pre = { presets: PresetPlan | null };
 export type WriteStep =
   | { step: "backup" }
-  | ({ step: "review"; plan: Plan; home: HomeOp | null; fresh: ChannelSet; kept: Backup; drifted: boolean } & Pre)
+  | ({ step: "review"; plan: Plan; home: HomeOp | null; fresh: ChannelSet; kept: Backup; drifted: boolean; /** The home channel would go, but the radio didn't give its own. */ noHome: boolean } & Pre)
   | ({ step: "writing"; plan: Plan; home: HomeOp | null; done: number } & Pre)
   | ({ step: "done"; plan: Plan; home: HomeOp | null; verified: boolean; error: string; written: number; kept: Backup } & Pre);
 
@@ -137,6 +137,8 @@ class Channels {
   baseHome = $state<Home>(undefined);
   /** The home channel the table wants: it follows its channel through swaps and renumbers (CHAN-18). */
   home = $state<Home>(undefined);
+  /** The table's home channel came from a file (console#257): a write puts it on the radio whatever it holds now. */
+  private homeFromFile = false;
   /** The range presets as read (MENU 0 1 4); null before a read, or from a radio that didn't give them. */
   basePresets = $state<Preset[] | null>(null);
   /** The range presets being edited, numbered in order. */
@@ -192,9 +194,10 @@ class Channels {
     return this.#full;
   }
 
-  /** Whether the table's home channel differs from the one read (only when both are known). */
+  /** Whether the table's home channel differs from the one read. Known with none read: from a file opened first
+   *  (console#257), so it's the file's to write, but a file's "none" is no change worth counting. */
   get homeChanged() {
-    return this.home !== undefined && this.baseHome !== undefined && this.home !== this.baseHome;
+    return this.home !== undefined && (this.baseHome === undefined ? this.home !== null : this.home !== this.baseHome);
   }
 
   /** Rows (by number) that differ from what was read: changed, added; and how many were deleted. */
@@ -222,6 +225,7 @@ class Channels {
     this.history = this.history.slice(0, -1);
     this.table = prev.set;
     this.home = prev.home;
+    this.homeFromFile = false;
     this.presets = prev.presets;
   }
 
@@ -329,6 +333,7 @@ class Channels {
         this.base = clone(set);
         this.table = clone(set);
         this.baseHome = this.home = home;
+        this.homeFromFile = false;
         this.basePresets = presets;
         this.presets = clone(presets ?? []);
         this.presetsLoaded = false;
@@ -350,7 +355,8 @@ class Channels {
     const { set, home, presets } = await this.readRadio();
     const saved = new Date().toISOString();
     const r = partRadio();
-    const parts = presets ? { channels: backupFile(set, saved, r), presets: presetsFile(presets, saved, r) } : { channels: backupFile(set, saved, r) };
+    const part = backupFile(set, saved, r, home); // CHAN-17: the home channel with its channels (console#257)
+    const parts = presets ? { channels: part, presets: presetsFile(presets, saved, r) } : { channels: part };
     return { set, home, presets, kept: prewrite.keep("channels", parts, radio.label) };
   }
 
@@ -378,7 +384,7 @@ class Channels {
 
   /** The table as the channels part's JSON (the backup format: `.ferrite`'s channels.json), unwritten changes too. */
   fileText(saved: string, radio: Record<string, string>): string {
-    return backupFile($state.snapshot(this.table) as ChannelSet, saved, radio);
+    return backupFile($state.snapshot(this.table) as ChannelSet, saved, radio, this.home);
   }
 
   /** A backup file (or a codeplug's channels.json) into the table as unwritten changes (Write then shows the diff
@@ -392,6 +398,11 @@ class Channels {
       const split = zoneSplit(r.set);
       this.remember();
       this.table = split.set;
+      // console#257: the file's home channel with its channels, when it says (one from before doesn't: left as it is).
+      if (r.home !== undefined) {
+        this.home = r.home;
+        this.homeFromFile = true;
+      }
       this.source = `Loaded ${name} (saved ${r.saved}${r.radio.callsign ? `, ${r.radio.callsign}` : ""})`;
       this.notes = split.notes;
       return true;
@@ -423,9 +434,11 @@ class Channels {
       const want = $state.snapshot(this.presets) as Preset[];
       const presets = freshPresets && this.presetsOwn ? presetsPlan(freshPresets, this.presetsAgainst(freshPresets, want)) : null;
       const drifted = (!!this.base && !sameJson(this.base, fresh)) || (!!this.basePresets && !!freshPresets && !sameJson(this.basePresets, freshPresets));
-      // The home channel goes only when the table moved it (a swap or renumber here), and only where the radio's differs.
+      // The home channel goes only when the table moved it (a swap or renumber here) or a file brought it (console#257),
+      // and only where the radio's differs.
       const to = this.home ?? null;
-      const home = this.homeChanged && freshHome !== undefined && freshHome !== to ? { from: freshHome, to } : null;
+      const wanted = this.homeChanged || this.homeFromFile;
+      const home = wanted && freshHome !== undefined && freshHome !== to ? { from: freshHome, to } : null;
       this.write = {
         step: "review",
         plan,
@@ -433,6 +446,7 @@ class Channels {
         fresh,
         kept,
         drifted,
+        noHome: wanted && freshHome === undefined,
         presets: presets && (presets.ops.length || presets.problems.length || presets.skips.length) ? presets : null,
       };
     } catch (e) {
@@ -518,8 +532,8 @@ class Channels {
       this.baseHome = backHome;
       const cmp = presetFields;
       const presetsSame = !backPresets || !this.presetsOwn || sameJson(backPresets.map(cmp), ($state.snapshot(this.presets) as Preset[]).map((p) => cmp(this.tidy(p))));
-      verified = !error && sameJson(back, this.table) && (this.home === undefined || backHome === this.home) && presetsSame;
-      if (!verified) debugLog(`write: read back DIFFERS: ${readBackDiff(back, this.table)}${presetsSame ? "" : "; range presets differ"}${this.home !== undefined && backHome !== this.home ? `; home ${backHome} not ${this.home}` : ""}`);
+      verified = !error && sameJson(back, this.table) && (this.home === undefined || backHome === undefined || backHome === this.home) && presetsSame;
+      if (!verified) debugLog(`write: read back DIFFERS: ${readBackDiff(back, this.table)}${presetsSame ? "" : "; range presets differ"}${this.home !== undefined && backHome !== undefined && backHome !== this.home ? `; home ${backHome} not ${this.home}` : ""}`);
       else debugLog("write: read back matches");
       if (backPresets) this.basePresets = backPresets;
       // console#40: the table becomes the radio's only when the read back matched it. Otherwise it keeps the edits:
@@ -527,6 +541,7 @@ class Channels {
       if (verified) {
         this.table = clone(back);
         this.home = backHome;
+        this.homeFromFile = false;
         if (backPresets) this.presets = clone(backPresets);
         this.history = [];
         this.restored = 0;
@@ -1056,6 +1071,7 @@ class Channels {
     this.remember();
     this.table = this.base ? clone(this.base) : { zones: [], channels: [] };
     this.home = this.baseHome;
+    this.homeFromFile = false;
     this.presets = clone(this.basePresets ?? []);
     this.presetsLoaded = false;
     this.restored = 0;
