@@ -1,11 +1,18 @@
 <script lang="ts">
   // The write's steps: the backup read (kept in memory, LINK-21.2), the diff with ferrite's own checks, the write on confirm,
   // and the read back.
-  import { channels, writeCount } from "../channels.svelte";
+  import { channels, writeCount, type Lost } from "../channels.svelte";
   import type { Change } from "../core";
   import KeptBackup from "./KeptBackup.svelte";
 
   const w = $derived(channels.write);
+  /** The radio against the table's read (console#254). */
+  const s = $derived(w?.step === "review" ? w.since : null);
+  const lostName = (c: Lost) =>
+    c.what === "home"
+      ? `the home channel (${c.number})`
+      : `${c.what === "zone" ? "zone" : c.what === "preset" ? "preset" : "Ch"} ${c.number} ${c.name || "(no name)"}${c.kind === "deleted" ? " (deleted)" : c.kind === "added" ? " (put back)" : ""}`;
+  const some = (l: string[]) => (l.length > 12 ? `${l.slice(0, 11).join(", ")} and ${l.length - 11} more` : l.join(", "));
   const plan = $derived(w && w.step !== "backup" ? w.plan : null);
   /** The range presets' part rides along: their changes and problems shown with the channels'. */
   const pre = $derived(w && w.step !== "backup" ? w.presets : null);
@@ -54,13 +61,14 @@
     ].join(" · "),
   );
   let listOpen = $state(false);
-  // Every write starts folded.
+  // Every write starts folded, unless it undoes something on the radio (console#254).
+  const undoes = $derived(!!s?.lost.length);
   $effect(() => {
-    if (!w) listOpen = false;
+    listOpen = !!w && undoes;
   });
   const whatName = (c: Change) => (c.what === "zone" ? "Zone" : c.what === "preset" ? "Preset" : "Ch");
   /** LINK-53: the radio can't store positions: the write leaves them out and says so once. */
-  const canGo = $derived(!!w && w.step === "review" && !problems.length && writeCount(w) > 0);
+  const canGo = $derived(!!w && w.step === "review" && !problems.length && writeCount(w) > 0 && (!w.since.lost.length || w.sure) && (!w.since.conflicts.length || !!w.since.take));
 </script>
 
 {#if w}
@@ -76,8 +84,38 @@
         {/if}
       {:else if w.step === "review"}
         <KeptBackup kept={w.kept} what="channels and zones" close={() => channels.closeWrite()} />
-        {#if w.drifted}
-          <p class="note">The radio changed since the table was read: this diff is against the radio as it is now.</p>
+        {#if s && (s.other !== null || s.lost.length)}
+          <div class="undo" data-k="undo">
+            <p>
+              <b
+                >{s.other !== null
+                  ? `This is a different radio: the table was read from ${s.other}.`
+                  : s.unread
+                    ? "This table wasn't read from this radio."
+                    : "The radio changed since the table was read."}</b
+              >
+              {#if s.lost.length}Writing the table replaces or deletes on the radio: {some(s.lost.map(lostName))}.{:else}Nothing on it would be replaced or deleted.{/if}
+            </p>
+            {#if s.lost.length}
+              <label><input type="checkbox" checked={w.sure} onchange={(e) => channels.agree(e.currentTarget.checked)} /> Write anyway</label>
+            {/if}
+          </div>
+        {/if}
+        {#if s && (s.kept.length || s.keptZones.length || s.keptPresets)}
+          <p class="note" data-k="kept-theirs">
+            Changed on the radio since the read, and left as it is there: {some([
+              ...s.kept.map((c) => `Ch ${c.number} ${c.name || "(no name)"}${c.how === "changed" ? "" : ` (${c.how})`}`),
+              ...s.keptZones.map((z) => `zone ${z}`),
+              ...(s.keptPresets ? ["the range presets"] : []),
+            ])}.
+          </p>
+        {/if}
+        {#if s?.conflicts.length}
+          <div class="undo" data-k="conflicts">
+            <p><b>Changed both here and on the radio:</b> {some(s.conflicts.map((c) => `Ch ${c.number} ${c.name || "(no name)"} (${c.here} here, ${c.there} on the radio)`))}.</p>
+            <label><input type="radio" name="take" checked={s.take === "radio"} onchange={() => channels.settle("radio")} /> Keep the radio's</label>
+            <label><input type="radio" name="take" checked={s.take === "mine"} onchange={() => channels.settle("mine")} /> Write mine</label>
+          </div>
         {/if}
         {#if w.noHome}
           <p class="note">The radio didn't give its home channel: it stays as it is.</p>
@@ -91,7 +129,11 @@
           </div>
         {/if}
         {#if !changes.length && !moves.length && !w.home}
-          <p>Nothing to write: the radio already holds the table.</p>
+          {#if !s?.conflicts.length}
+            <p>Nothing to write: the radio already holds the table.</p>
+          {:else if s.take}
+            <p>Nothing to write: read the radio again to have its channels here.</p>
+          {/if}
         {:else}
           {#if moves.length}
             <p class="note">
@@ -216,6 +258,26 @@
   }
   .err {
     color: var(--red);
+  }
+  .undo {
+    border: 1px solid var(--amber);
+    border-radius: 8px;
+    padding: 10px 12px;
+    margin-bottom: 10px;
+  }
+  .undo p {
+    margin: 0 0 6px;
+    overflow-wrap: anywhere;
+  }
+  .undo p:last-child {
+    margin: 0;
+  }
+  .undo label {
+    display: inline-flex;
+    gap: 6px;
+    align-items: center;
+    margin-right: 16px;
+    cursor: pointer;
   }
   .problems {
     border: 1px solid var(--red);

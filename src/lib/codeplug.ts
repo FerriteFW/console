@@ -231,7 +231,7 @@ export function readPager(text: string): PagerFile {
  *  radio has the ones it held. `own`: the owner's satellites among them as typed (SAT-26), so they can be edited. */
 export const SATS_FORMAT = "ferrite-console-satellites";
 export type SatEntry = { id: number; name: string; record: string };
-export type SatOwn = { tle: string; short: string; tps: { desc: string; mode: string; down: string; up: string; tone: string }[] };
+export type SatOwn = { tle: string; short: string; tps: { desc: string; mode: "FM" | "APRS" | "SSTV"; down: string; up: string; tone: string }[] };
 export type SatsPart = { format: typeof SATS_FORMAT; version: 1; saved: string; radio: Record<string, string>; picks: number[] | null; satellites: SatEntry[]; own: SatOwn[] };
 
 export const hexOf = (b: ArrayLike<number>) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");

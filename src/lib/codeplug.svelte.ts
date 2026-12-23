@@ -88,7 +88,7 @@ export const saveCodeplug = () => saveParts(gather(new Date().toISOString()));
 /** One of the owner's lists as the radio holds it now, as its part. */
 async function readList(k: ListKey, saved: string, r: Record<string, string>): Promise<string> {
   // each list with its own items' type
-  const l = lists[k] as { readRadio(): Promise<never[]>; fileText(list: never[], saved: string, r: Record<string, string>): string };
+  const l = lists[k] as unknown as { readRadio(): Promise<never[]>; fileText(list: never[], saved: string, r: Record<string, string>): string };
   return l.fileText(await l.readRadio(), saved, r);
 }
 

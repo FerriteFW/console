@@ -16,7 +16,8 @@ function stored(): Record<string, Last> {
   }
 }
 
-const idOf = (uid: number[]) => sha256Hex(new Uint8Array(uid)).slice(0, 8);
+/** Which radio, for what is kept on this computer: its fingerprint, never its ID. */
+export const idOf = (uid: number[]) => sha256Hex(new Uint8Array(uid)).slice(0, 8);
 
 class BackedUp {
   #all = $state.raw<Record<string, Last>>(stored());

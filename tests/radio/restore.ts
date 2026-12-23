@@ -24,6 +24,9 @@ async function writeAll(page: Page, holds: string, radioOnly?: string) {
   await expect(dialog).toContainText("Backup kept in Console until it closes", { timeout: 180_000 });
   // LINK-21.4: what only the radio changes stays the radio's, said so, and the rest is written.
   if (radioOnly) await expect(dialog.locator('[data-k="radio-only"]')).toContainText(radioOnly);
+  // console#254: a file's channels over a radio that changed since: the dialog names what goes, and asks.
+  const anyway = dialog.getByRole("checkbox", { name: "Write anyway" });
+  if (await anyway.count()) await anyway.check();
   await dialog.getByRole("button", { name: /^Write \d+ changes?$/ }).click();
   await expect(dialog).toContainText(`Read back: the radio holds ${holds}`, { timeout: 600_000 });
   await dialog.getByRole("button", { name: "Close" }).click();

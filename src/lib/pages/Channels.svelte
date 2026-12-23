@@ -154,6 +154,10 @@
 
   // Opening the page reads the radio when the table is empty (as Radio Settings does), once the last visit's
   // unwritten changes have been looked for.
+  // console#254: the table behind the radio (changed there since the read, or another radio) is said before a write.
+  $effect(() => {
+    if (connected) return channels.watch();
+  });
   let autoRead = false;
   $effect(() => {
     if (connected && channels.ready && !channels.base && !t.channels.length && !t.zones.length && !busy && !radio.busy && !autoRead) {
@@ -545,6 +549,16 @@
   <input bind:this={chirpInput} type="file" accept=".csv,text/csv,.json,application/json" hidden onchange={(e) => pick(e, (s, n) => channels.importChirp(s, n))} />
   <input bind:this={fileInput} type="file" accept={OPEN_ACCEPT} hidden onchange={open} />
 
+  {#if channels.stale}
+    <div class="restored" aria-live="polite" data-k="stale">
+      <span
+        >{channels.stale === "other"
+          ? `This table was read from ${channels.fromName}, not the radio connected now.`
+          : `Changed on the radio since this read${pending ? ": Write keeps both, or read again" : ": read again"}.`}</span
+      >
+      <button class="btn" disabled={busy} onclick={read}>Read again</button>
+    </div>
+  {/if}
   {#if channels.restored}
     <div class="restored" aria-live="polite">
       <span>Restored {plural(channels.restored, "unwritten change")} from your last visit.</span>
