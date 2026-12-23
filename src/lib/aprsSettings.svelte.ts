@@ -9,6 +9,7 @@ import { aprsBackup, aprsLengthOk, aprsMerge, aprsPlan, aprsRecordLen, aprsResto
 import { lengthNote } from "./recordLength";
 import { backupFailed } from "./backupError";
 import { RadioError, WriteError } from "./link";
+import { keepEdits, type KeptEdits } from "./keptEdits.svelte";
 import { prewrite, type Kept } from "./prewrite";
 import { partRadio, radio } from "./radio.svelte";
 import { readExtras, reviewStep, same, sendCmds, type SettingsWriteStep } from "./settings.svelte";
@@ -28,9 +29,13 @@ class AprsSettings {
   refused = $state<Record<string, string>>({});
   write = $state<SettingsWriteStep | null>(null);
   /** `base` is a read from the radio: the write merges the edits onto the radio's record then (LINK-21.1). */
-  baseFromRadio = false;
+  baseFromRadio = $state(false);
   /** The editor holds a loaded file: it is written whole. */
-  whole = false;
+  whole = $state(false);
+  /** The last visit's edits are back (or there were none): the pages may read the radio. */
+  ready = $state(false);
+  /** Edits brought back from the last visit, not written or undone yet. */
+  restored = $state(0);
 
   get dirty(): Set<string> {
     const out = new Set<string>();
@@ -47,6 +52,44 @@ class AprsSettings {
   /** LINK-21: why Write is off when the lengths differ; "" when they match. */
   get lengthNote() {
     return this.base && !aprsLengthOk(this.base.length) ? lengthNote(this.base.length, aprsRecordLen()) : "";
+  }
+
+  /** A file opened before any read: none of it is on a radio yet, as far as Console knows. */
+  get fileOnly(): boolean {
+    return !!this.base && !this.baseFromRadio;
+  }
+
+  /** The unwritten changes: the settings edited, and a file opened before any read as one more. */
+  get pending(): number {
+    return this.dirty.size + (this.fileOnly ? 1 : 0);
+  }
+
+  /** The changes in words, for the status line. */
+  get pendingText(): string {
+    const n = this.dirty.size;
+    const changed = n ? `${n} ${n === 1 ? "setting" : "settings"} changed` : "";
+    return this.fileOnly ? `the file${changed && ` and ${changed}`}` : changed;
+  }
+
+  /** What is kept for the next visit. */
+  snapshot(): KeptEdits | null {
+    if (!this.base || !this.record) return null;
+    return {
+      base: this.base,
+      baseExtras: this.baseExtras,
+      record: this.record,
+      extras: this.extras,
+      fromRadio: this.baseFromRadio,
+      whole: this.whole,
+      source: this.source,
+      at: Date.now(),
+    };
+  }
+
+  resume(k: KeptEdits) {
+    this.took(k.base, k.baseExtras, `Restored from your last visit (${new Date(k.at).toLocaleString()})${k.whole ? `: ${k.source.replace(/^Restored from your last visit \([^)]*\): /, "")}` : ""}`, k.fromRadio);
+    this.show(k.record, k.extras);
+    this.whole = k.whole;
   }
 
   private show(record: Uint8Array, extras: Extras) {
@@ -114,6 +157,16 @@ class AprsSettings {
 
   revert() {
     if (!this.base) return;
+    // A file opened before any read: undone, there is nothing left (the page reads the radio again).
+    if (this.fileOnly) {
+      this.base = this.record = this.view = null;
+      this.baseExtras = this.extras = {};
+      this.baseValues = {};
+      this.whole = false;
+      this.refused = {};
+      this.source = "";
+      return;
+    }
     this.show(this.base, this.baseExtras);
     this.whole = false;
     this.refused = {};
@@ -207,3 +260,4 @@ class AprsSettings {
 }
 
 export const aprsSettings = new AprsSettings();
+keepEdits(aprsSettings, "aprs");

@@ -89,6 +89,13 @@ class Contacts {
 }
 
 export const contacts = new Contacts();
+// A page closed with a file's contacts not written asks first (console#255).
+if (typeof window !== "undefined")
+  window.addEventListener("beforeunload", (e) => {
+    if (!contacts.pending) return;
+    e.preventDefault();
+    e.returnValue = "";
+  });
 
 /** A CSV of `callsign,name` lines (a header line is skipped): the contacts in it, and the lines refused. */
 export function parseCsv(csv: string): { ok: Contact[]; bad: string[] } {

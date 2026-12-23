@@ -1,4 +1,5 @@
 <script lang="ts">
+  import RestoredEdits from "../components/RestoredEdits.svelte";
   import WritesNote from "../components/WritesNote.svelte";
   // APRS › APRS Settings: MENU 0 5 as the link changes it: the APRS record (LINK-43: frequency, beacon, power, path,
   // digipeater, SSID, custom path, FX.25) and the settings no record carries (symbol, comment, ambiguity, Mic-E,
@@ -33,7 +34,7 @@
 
   let autoRead = false;
   $effect(() => {
-    if (connected && !s.record && !s.busy && !autoRead) {
+    if (connected && s.ready && !s.record && !s.busy && !autoRead) {
       autoRead = true;
       void s.read();
     }
@@ -44,7 +45,7 @@
   });
 
   async function read() {
-    if (dirty.size && !confirm("Read from the radio and drop the unwritten edits?")) return;
+    if (s.pending && !confirm("Read from the radio and drop the unwritten edits?")) return;
     await s.read();
   }
 
@@ -89,7 +90,7 @@
       >
         Write to radio…
       </button>
-      <button class="btn quiet" disabled={!dirty.size || busy} onclick={() => s.revert()} title="Back to what was read">Undo edits</button>
+      <button class="btn quiet" disabled={!s.pending || busy} onclick={() => s.revert()} title="Back to what was read">Undo edits</button>
     </div>
     <div class="grp">
       <span class="label">File</span>
@@ -101,12 +102,14 @@
     </div>
   </div>
 
+  <RestoredEdits store={s} {busy} />
+
   <div class="pg-status" aria-live="polite" data-status>
     {#if s.busy}
       <span>{s.busy}…</span>
     {:else if s.source}
       <span>{s.source}</span>
-      {#if dirty.size}<span class="dirty">· not written: {dirty.size} {dirty.size === 1 ? "setting" : "settings"} changed</span>{/if}
+      {#if s.pending}<span class="dirty">· not written: {s.pendingText}</span>{/if}
     {:else if connected}
       <span>Read from radio to see its APRS settings, or load a backup.</span>
     {:else}

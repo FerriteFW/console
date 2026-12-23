@@ -172,7 +172,7 @@
   (window as unknown as { ferrite: unknown }).ferrite = { ...(RM08_BUILD ? { rm08panel, rm08install } : {}), radio, radioPick, channels, library, settings, firmware, install, aprs, aprsSettings, activity, contacts, lists, migrate, satellites, debugLines, devOpts };
   /** The sidebar's "N unwritten": the edits each section holds that aren't on the radio yet. */
   const unwritten = (id: string) =>
-    id === "channels" ? channels.pending : id === "settings" ? settings.dirty.size + lists.dtmf.pending : id === "aprs" ? lists.quick.pending + lists.waypoints.pending : id === "decoders" ? lists.pager.pending : id === "satellites" ? (satellites.pending?.part.satellites.length ?? 0) : 0;
+    id === "channels" ? channels.pending : id === "settings" ? settings.pending + lists.dtmf.pending : id === "aprs" ? aprsSettings.pending + (contacts.pending?.list.length ?? 0) + lists.quick.pending + lists.waypoints.pending : id === "decoders" ? lists.pager.pending : id === "satellites" ? (satellites.pending?.part.satellites.length ?? 0) : 0;
   if (DEV_TOOLS && params.has("demo")) {
     // ?demo=rm08: the demo radio as an RM-08 (the RM-08's core, its screen, keys and supply)
     demoRadio.model = RM08_BUILD && params.get("demo") === "rm08" ? RM08 : RT950;

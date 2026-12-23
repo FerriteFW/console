@@ -38,14 +38,14 @@
   const dirty = $derived(settings.dirty);
   let autoRead = false;
   $effect(() => {
-    if (connected && !settings.record && !settings.busy && !autoRead) {
+    if (connected && settings.ready && !settings.record && !settings.busy && !autoRead) {
       autoRead = true;
       void settings.read();
     }
     if (!connected) autoRead = false;
   });
   async function read() {
-    if (dirty.size && !confirm("Read from the radio and drop the unwritten edits?")) return;
+    if (settings.pending && !confirm("Read from the radio and drop the unwritten edits?")) return;
     await settings.read();
   }
   // DEC-24: the pager names (Decoders › Pager names) beside the capcodes, read with the page when there are none
@@ -158,7 +158,7 @@
         >
           Write to radio…
         </button>
-        <button class="btn quiet" disabled={!dirty.size || busy} onclick={() => settings.revert()} title="Back to what was read">Undo edits</button>
+        <button class="btn quiet" disabled={!settings.pending || busy} onclick={() => settings.revert()} title="Back to what was read">Undo edits</button>
       </div>
     </div>
     <div class="pg-status">
@@ -166,7 +166,7 @@
         <span>{settings.busy}…</span>
       {:else if settings.source}
         <span>{settings.source}</span>
-        {#if dirty.size}<span class="dirty">· not written: {dirty.size} {dirty.size === 1 ? "setting" : "settings"} changed (here or in Radio Settings)</span>{/if}
+        {#if settings.pending}<span class="dirty">· not written: {settings.pendingText} (here or in Radio Settings)</span>{/if}
       {:else if connected}
         <span>Read from radio to see the pager's settings.</span>
       {:else}
