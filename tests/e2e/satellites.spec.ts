@@ -1,8 +1,8 @@
 // Satellites (SAT-2, SAT-3, SAT-13, SAT-15, SAT-18, SAT-21, SAT-26, SAT-27; LINK-63 – LINK-65) through the bridge: the
 // list from data.ferritefw.dev (tests/e2e/fixtures/satellites/sats.json: six satellites, one with only a 10 m
 // transmitter the radio can't use), picks, your own satellite from a pasted TLE, a write (clock, picks, info with the
-// declination) read back from the radio, and the refresh on connect when the picks or the list changed, at most once
-// a day. Simulator only: a
+// declination) read back from the radio, and the update on connect when the list is newer, at most once a day: fresh
+// elements for the satellites the radio holds, none added or removed (console#259). Simulator only: a
 // test shouldn't rewrite a radio's satellites.
 import { type Page, type Route } from "@playwright/test";
 import { readFileSync } from "node:fs";
@@ -54,6 +54,15 @@ async function ready(page: Page) {
   await expect.poll(() => state(page, (f: any) => f.satellites.busy as string), { timeout: long }).toBe("");
 }
 
+/** A radio with no satellites: the simulator starts with some of its own, which a Write now leaves on it. */
+async function empty(page: Page) {
+  await page.evaluate(async () => {
+    const f = (window as any).ferrite;
+    await f.radio.connectedLink.writeRecords(12, [{ index: 0xffff, record: new Uint8Array() }]);
+    await f.satellites.readRadio();
+  });
+}
+
 /** Write with the toolbar; the page's note says how many. */
 async function write(page: Page, n: number) {
   await toolbar(page).getByRole("button", { name: "Write to radio" }).click();
@@ -72,6 +81,7 @@ test("the list: only what an FM handheld can work, all written, with the clock a
   await expect(page.locator('[data-k="picks"]')).toContainText("Picked for the radio: 5 of 32");
   await expect(listRows(page).filter({ hasText: "SO-50" })).toContainText("tone 67.0 (arm 74.4)");
   await ready(page);
+  await empty(page);
   await shot(page, info_, "satellites-01-list");
   const before = Math.floor(Date.now() / 1000);
   await write(page, 5);
@@ -95,12 +105,13 @@ test("the list: only what an FM handheld can work, all written, with the clock a
   await shot(page, info_, "satellites-02-written");
 });
 
-test("SAT-21: a connect puts the picks on the radio when its set differs or the list is newer, once a day; a radio with none gets it too", async ({ page }) => {
+test("SAT-21: a connect gives the radio's satellites fresh elements when the list is newer, once a day; a radio with none stays so", async ({ page }) => {
   let body = file("2026-10-30");
   await serveSats(page, () => body);
   await openConsole(page, "satellites");
   await expect(listRows(page)).toHaveCount(5);
   await ready(page);
+  await empty(page);
   await write(page, 5);
   const was = (await held(page))!;
   expect(was.length).toBe(5);
@@ -114,7 +125,7 @@ test("SAT-21: a connect puts the picks on the radio when its set differs or the 
   await openConsole(page, "live");
   await ready(page);
   const toast = page.locator("[data-sat-toast]");
-  await expect(toast).toContainText("Updated the radio's 5 satellites with fresh elements (data of 2026-11-01).", { timeout: long });
+  await expect(toast).toContainText("Updated 5 of the radio's 5 satellites with fresh elements (data of 2026-11-01).", { timeout: long });
   await expect.poll(async () => (await info(page))?.stamp, { timeout: long }).toBe(utc("2026-11-01"));
   const now = (await held(page))!;
   expect(now.map((s) => s.id)).toEqual(was.map((s) => s.id));
@@ -130,13 +141,16 @@ test("SAT-21: a connect puts the picks on the radio when its set differs or the 
   await expect(toast).toHaveCount(0);
   expect((await info(page))!.written).toBe(written);
 
-  // A radio holding none, a day later: it gets the picks.
+  // A radio holding none, a day later: nothing is put on it; the page says what Write does.
   await page.evaluate(() => (window as any).ferrite.radio.connectedLink.writeRecords(12, [{ index: 0xffff, record: new Uint8Array() }]));
   await disconnect(page);
   await page.clock.setSystemTime(Date.now() + 4 * day * 1000);
+  await openConsole(page, "satellites");
   await ready(page);
-  await expect(toast).toContainText("Put your 5 picked satellites on the radio", { timeout: long });
-  await expect.poll(async () => (await held(page))?.length, { timeout: long }).toBe(5);
+  await page.waitForTimeout(1000);
+  await expect(toast).toHaveCount(0);
+  expect(await held(page)).toEqual([]);
+  await expect(page.locator('[data-k="radio-state"]')).toContainText("The radio holds no satellites yet: Write puts your picks on it.");
 });
 
 test("SAT-23: one list sorted by next pass; the map shows the satellite picked in its menu or a row clicked", async ({ page }) => {
@@ -190,7 +204,7 @@ function withListenOnly(built: string): string {
   return JSON.stringify(f);
 }
 
-test("SAT-26, SAT-27: your own satellite from a TLE, picks kept, and the sync writes the picked set", async ({ page }, info_) => {
+test("SAT-26, SAT-27: your own satellite from a TLE, picks kept, and Write puts the picked set on the radio", async ({ page }, info_) => {
   let body = withListenOnly("2026-10-31");
   await serveSats(page, () => body);
   await openConsole(page, "satellites");
@@ -252,6 +266,7 @@ test("SAT-26, SAT-27: your own satellite from a TLE, picks kept, and the sync wr
   await shot(page, info_, "satellites-04-picks");
   // Write puts the picked set on the radio, yours as typed
   await ready(page);
+  await empty(page);
   await write(page, 6);
   const want = [25544, 26931, 27607, 61781, 99001, 99900];
   expect((await held(page))!.map((s) => s.id).sort((a, b) => a - b)).toEqual(want);
@@ -260,7 +275,7 @@ test("SAT-26, SAT-27: your own satellite from a TLE, picks kept, and the sync wr
   await expect(page.locator('[data-k="radio-state"]')).toContainText("The radio has your picks (6 satellites).");
   await disconnect(page);
 
-  // kept with Console's settings: a new visit has them; one picked off, the sync two days later writes the rest
+  // kept with Console's settings: a new visit has them; yours removed, a Write two days later puts the rest on
   await page.goto("about:blank");
   await openConsole(page, "satellites");
   await expect(listRows(page)).toHaveCount(7);
@@ -276,11 +291,63 @@ test("SAT-26, SAT-27: your own satellite from a TLE, picks kept, and the sync wr
   await expect(listRows(page)).toHaveCount(5);
   await expect(picks).toContainText("4 of 32");
   await page.clock.setSystemTime(Date.now() + 2 * day * 1000);
-  await openConsole(page, "live");
+  await openConsole(page, "satellites");
   await ready(page);
-  await expect(page.locator("[data-sat-toast]")).toContainText("Put your 4 picked satellites on the radio", { timeout: long });
-  await expect.poll(async () => (await held(page))?.map((s) => s.id).sort((a, b) => a - b), { timeout: long }).toEqual([25544, 26931, 27607, 61781]);
+  // the connect took nothing off; the line says what Write does: LISTEN-1, gone from the list, stays until unticked
+  expect((await held(page))!.length).toBe(6);
+  await expect(page.locator('[data-k="radio-state"]')).toContainText("The radio holds 6 satellites, not your picks: Write takes off MYSAT.");
+  await write(page, 5);
+  expect((await held(page))!.map((s) => s.id).sort((a, b) => a - b)).toEqual([25544, 26931, 27607, 61781, 99001]);
   expect((await held(page))!.find((s) => s.id === 27607)!.short).toBe("MY SO-50");
+});
+
+test("console#259: a radio's satellites this computer doesn't know stay on it, and the ones it knows get fresh elements", async ({ page }, info_) => {
+  let body = file("2026-10-30");
+  await serveSats(page, () => body);
+  await openConsole(page, "satellites");
+  await expect(listRows(page)).toHaveCount(5);
+  await page.evaluate((tle) => (window as any).ferrite.satellites.saveCustom({ tle, short: "MYSAT", tps: [{ desc: "", mode: "FM", down: "435.300", up: "", tone: "" }] }), tleFor("MYSAT 1", 99900));
+  await page.getByRole("checkbox", { name: "Pick AO-27", exact: true }).uncheck();
+  await ready(page);
+  await empty(page);
+  await write(page, 5);
+  const record = (id: number) => page.evaluate((i) => [...((window as any).ferrite.satellites.held.find((s: { id: number }) => s.id === i)?.record ?? [])] as number[], id);
+  const was = (await held(page))!;
+  const mine = await record(99900);
+  await disconnect(page);
+
+  // Another computer: none of the picks or own satellites, two days on, with a newer list.
+  body = file("2026-11-01", 1);
+  await page.clock.setSystemTime(Date.now() + 2 * day * 1000);
+  await page.evaluate(() => ["satsPicks", "satsCustom", "satsOpened", "satsDropped"].forEach((k) => localStorage.removeItem(k)));
+  await page.goto("about:blank");
+  await openConsole(page, "satellites");
+  await ready(page);
+  await expect(page.locator("[data-sat-toast]")).toBeVisible({ timeout: long });
+  const now = (await held(page))!;
+  expect(now.map((s) => s.id)).toEqual(was.map((s) => s.id)); // none added or removed, each in its place
+  expect(await record(99900)).toEqual(mine);
+  expect(now.filter((s) => s.id !== 99900).map((s) => s.epoch - was.find((w) => w.id === s.id)!.epoch)).toEqual([day, day, day, day]);
+  await expect(page.locator("[data-sat-toast]")).toContainText("Updated 4 of the radio's 5 satellites with fresh elements (data of 2026-11-01).");
+
+  // The page says how this computer's picks differ, and either way is one press.
+  const line = page.locator('[data-k="radio-state"]');
+  await expect(line).toContainText("The radio holds 5 satellites, not your picks: Write adds AO-27.");
+  const own = page.getByRole("checkbox", { name: "Pick MYSAT", exact: true });
+  await expect(own).toBeChecked();
+  await shot(page, info_, "satellites-05-differs");
+  await line.getByRole("button", { name: "Use the radio's instead" }).click();
+  await expect(line).toContainText("The radio has your picks (5 satellites).");
+  await expect(page.getByRole("checkbox", { name: "Pick AO-27", exact: true })).not.toBeChecked();
+
+  // A Write leaves it there too, until it is unticked.
+  await page.getByRole("checkbox", { name: "Pick AO-27", exact: true }).check();
+  await write(page, 6);
+  expect(await record(99900)).toEqual(mine);
+  await own.uncheck();
+  await expect(line).toContainText("Write takes off MYSAT.");
+  await write(page, 5);
+  expect(await record(99900)).toEqual([]);
 });
 
 test("SAT-26, SAT-14.1 (console#241): a custom transmitter marked SSTV writes its SSTV bit, also over one the radio holds", async ({ page }) => {
@@ -298,6 +365,7 @@ test("SAT-26, SAT-14.1 (console#241): a custom transmitter marked SSTV writes it
   await form.getByRole("button", { name: "Add", exact: true }).click();
   await expect(page.locator('[data-k="custom-note"]')).toContainText("Added your satellite.");
   await ready(page);
+  await empty(page);
   await write(page, 6);
   await expect.poll(() => flags(), { timeout: long }).toBe(0);
   // Edit: SSTV refuses an uplink, then the mode alone sets the bit, though the radio holds the old flags byte

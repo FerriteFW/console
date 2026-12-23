@@ -378,6 +378,26 @@ pub fn refresh(json: &str, held: &[Vec<u8>]) -> Result<Vec<Vec<u8>>, String> {
     Ok(out)
 }
 
+/// SAT-21 (console#259): the update a connect does by itself: as [`refresh`], one record for one, but a satellite of
+/// status unknown whose transponders aren't the file's gets fresh elements only. They may be the owner's own, typed in
+/// a Console elsewhere under the file's name; Write, which the owner asks for, is what replaces them.
+pub fn refresh_held(json: &str, held: &[Vec<u8>]) -> Result<Vec<Vec<u8>>, String> {
+    let fresh = held.iter().map(|r| refresh(json, std::slice::from_ref(r)));
+    held.iter()
+        .zip(fresh)
+        .map(|(rec, f)| {
+            // one that doesn't read stays as it is
+            let Some(new) = f?.pop() else { return Ok(rec.clone()) };
+            let (Ok(old), Ok(mut s)) = (wire::decode(rec), wire::decode(&new)) else { return Ok(rec.clone()) };
+            if old.status == Status::Unknown && (old.tps, old.ntp, old.flags) != (s.tps, s.ntp, s.flags) {
+                (s.status, s.tps, s.ntp, s.flags) = (old.status, old.tps, old.ntp, old.flags);
+                return Ok(wire::encode(&s).to_vec());
+            }
+            Ok(new)
+        })
+        .collect()
+}
+
 /// SAT-26: a record the radio holds that looks like one added in Console rather than the file's, for a Console that
 /// doesn't know it as custom (another computer or browser, cleared site data): status unknown, as Console writes its
 /// own, and another name on the radio than the file's.
@@ -880,6 +900,27 @@ mod tests {
         old.el.n += 1;
         let out = refresh(&file(&[SO50], "2026-12-20"), &[wire::encode(&old).to_vec()]).unwrap();
         assert_eq!(out[0], p.sats[0].record, "the file's name: refreshed");
+    }
+
+    /// SAT-21 (console#259): the connect's own update: one record for one, the elements fresh; transponders that may be
+    /// the owner's (status unknown, not the file's) stay, and a record that doesn't read is left as it is.
+    #[test]
+    fn refresh_held_keeps_what_may_be_the_owners() {
+        let p = parse(&file(&[SO50], "2026-11-01")).unwrap();
+        let mut old = wire::decode(&p.sats[0].record).unwrap();
+        let fresh = old.el;
+        old.el.n += 1;
+        let active = wire::encode(&old).to_vec();
+        old.status = Status::Unknown;
+        old.tps[0].down += 100;
+        let typed = wire::encode(&old).to_vec();
+        let bad = vec![0xEEu8; REC_LEN];
+        let out = refresh_held(&file(&[SO50], "2026-12-20"), &[bad.clone(), typed, active]).unwrap();
+        assert_eq!(out.len(), 3);
+        assert_eq!(out[0], bad, "left as it is");
+        let s = wire::decode(&out[1]).unwrap();
+        assert_eq!((s.el, s.tps, s.status), (fresh, old.tps, Status::Unknown), "elements only");
+        assert_eq!(out[2], p.sats[0].record);
     }
 
     /// SAT-21: a connect writes the list when the radio's set isn't the list's or the list is newer, once a day.

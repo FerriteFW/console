@@ -1711,6 +1711,13 @@ pub fn sats_refresh(file: &str, held: &[u8]) -> Result<Vec<u8>, JsError> {
     sats::refresh(file, &recs).map(|v| v.concat()).map_err(|e| JsError::new(&e))
 }
 
+/// SAT-21 (console#259): the update a connect does by itself (`sats::refresh_held`): one record for one, in order.
+#[wasm_bindgen]
+pub fn sats_refresh_held(file: &str, held: &[u8]) -> Result<Vec<u8>, JsError> {
+    let recs: Vec<Vec<u8>> = held.chunks(sats::RECORD_LEN).map(<[u8]>::to_vec).collect();
+    sats::refresh_held(file, &recs).map(|v| v.concat()).map_err(|e| JsError::new(&e))
+}
+
 /// SAT-26: a satellite added in Console (JSON `sats::CustomIn`) as a row with its record (JSON), or what to fix.
 #[wasm_bindgen]
 pub fn sat_custom(input: &str) -> Result<String, JsError> {

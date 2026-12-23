@@ -65,7 +65,7 @@ export function picked(list: PickSat[], customIds: Set<number>, stored: number[]
 
 /**
  * A tick changed: the new picks (from then on stored), or why not: past `max` is refused (the radio keeps 32;
- * untick one first). `name` for the message.
+ * untick one first). `name` for the message; `others` more satellites stay on the radio (console#259).
  */
 export function toggle(
   list: PickSat[],
@@ -75,11 +75,13 @@ export function toggle(
   on: boolean,
   max: number,
   name = "it",
+  others = 0,
 ): { picks: number[] } | { refused: string } {
   const now = picked(list, customIds, stored, max);
   if (on === now.includes(id)) return { picks: now };
   if (!on) return { picks: now.filter((x) => x !== id) };
-  if (now.length >= max) return { refused: `The radio keeps ${max} satellites and ${now.length} are picked: untick one before picking ${name}.` };
+  const n = now.length + others;
+  if (n >= max) return { refused: `The radio keeps ${max} satellites and ${n} are picked: untick one before picking ${name}.` };
   const want = new Set([...now, id]);
   return { picks: list.filter((s) => want.has(s.id)).map((s) => s.id) };
 }

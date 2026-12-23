@@ -468,14 +468,17 @@ export type SatCustom = { tle: string; short: string; tps: SatCustomTp[] };
 /** SAT-26: a custom satellite as a row with its record; throws what to fix (the TLE's checksums, the bands). */
 export const satCustom = (c: SatCustom): SatRow => JSON.parse(wasm.sat_custom(js(c)));
 /** SAT-21: the radio's records again from the file (by NORAD number, in the radio's order). */
-export const satsRefresh = (file: string, held: Uint8Array[]): Uint8Array[] => {
+export const satsRefresh = (file: string, held: Uint8Array[]): Uint8Array[] => satsAgain((h) => wasm.sats_refresh(file, h), held);
+/** SAT-21 (console#259): the update a connect does by itself: one record for one, what may be the owner's own kept. */
+export const satsRefreshHeld = (file: string, held: Uint8Array[]): Uint8Array[] => satsAgain((h) => wasm.sats_refresh_held(file, h), held);
+const satsAgain = (run: (held: Uint8Array) => Uint8Array, held: Uint8Array[]): Uint8Array[] => {
   const flat = new Uint8Array(held.reduce((n, r) => n + r.length, 0));
   let o = 0;
   for (const r of held) {
     flat.set(r, o);
     o += r.length;
   }
-  const out = wasm.sats_refresh(file, flat);
+  const out = run(flat);
   const recs: Uint8Array[] = [];
   for (let i = 0; i + 152 <= out.length; i += 152) recs.push(out.slice(i, i + 152));
   return recs;
