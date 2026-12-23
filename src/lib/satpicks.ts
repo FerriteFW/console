@@ -25,12 +25,21 @@ export function keepStarting(record: ArrayLike<number>, held: ArrayLike<number> 
 /** Two-way: a transponder with an uplink that isn't a beacon (the radio can transmit to it). */
 export const twoWay = (s: PickSat) => s.tps.some((t) => t.up > 0 && t.kind !== "Beacon");
 
-/** The file's satellites with the custom ones: a custom one takes the place of the file's with its number. */
-export function merged<T extends PickSat>(file: T[], custom: T[]): T[] {
+/** SAT-26: a satellite record that looks like one added in a Console rather than the list's own (core/src/sats.rs
+ *  `owners`): status unknown, as Console writes its own, and another name than the list's. */
+export const looksOwn = (s: PickSat & { short: string }, listed: { short: string }) => s.status === "unknown" && s.short !== listed.short;
+
+/** The file's satellites with the custom ones: a custom one takes the place of the file's with its number. Then the
+ *  ones taken from a .ferrite (`opened`, console#253) that neither has, or that look like someone's own version. */
+export function merged<T extends PickSat & { short: string }>(file: T[], custom: T[], opened: T[] = []): T[] {
   const mine = new Map(custom.map((c) => [c.id, c]));
-  const out = file.map((s) => mine.get(s.id) ?? s);
-  const inFile = new Set(file.map((s) => s.id));
-  return [...out, ...custom.filter((c) => !inFile.has(c.id))];
+  const theirs = new Map(opened.map((c) => [c.id, c]));
+  const out = file.map((s) => {
+    const o = theirs.get(s.id);
+    return mine.get(s.id) ?? (o && looksOwn(o, s) ? o : s);
+  });
+  const have = new Set([...file, ...custom].map((s) => s.id));
+  return [...out, ...custom.filter((c) => !file.some((s) => s.id === c.id)), ...opened.filter((c) => !have.has(c.id))];
 }
 
 /**
@@ -56,7 +65,7 @@ export function picked(list: PickSat[], customIds: Set<number>, stored: number[]
 
 /**
  * A tick changed: the new picks (from then on stored), or why not: past `max` is refused (the radio keeps 32;
- * untick one first). `name` for the message.
+ * untick one first). `name` for the message; `others` more satellites stay on the radio (console#259).
  */
 export function toggle(
   list: PickSat[],
@@ -66,11 +75,13 @@ export function toggle(
   on: boolean,
   max: number,
   name = "it",
+  others = 0,
 ): { picks: number[] } | { refused: string } {
   const now = picked(list, customIds, stored, max);
   if (on === now.includes(id)) return { picks: now };
   if (!on) return { picks: now.filter((x) => x !== id) };
-  if (now.length >= max) return { refused: `The radio keeps ${max} satellites and ${now.length} are picked: untick one before picking ${name}.` };
+  const n = now.length + others;
+  if (n >= max) return { refused: `The radio keeps ${max} satellites and ${n} are picked: untick one before picking ${name}.` };
   const want = new Set([...now, id]);
   return { picks: list.filter((s) => want.has(s.id)).map((s) => s.id) };
 }

@@ -675,6 +675,10 @@ test("install: old Ferrite data in the backup is recovered, saved as a codeplug 
   // range presets alone (it planned deleting every one, and the worker's later presets tests found none).
   expect(await page.evaluate(() => (window as any).ferrite.channels.write?.presets ?? null)).toBeNull();
   await expect(page.getByRole("dialog")).not.toContainText(/preset/i);
+  // The simulator holds channels of its own (a radio just installed has none), and this table wasn't read from it: the
+  // dialog says what goes, and asks (console#254).
+  await expect(page.getByRole("dialog").locator('[data-k="undo"]')).toContainText("This table wasn't read from this radio.");
+  await page.getByRole("checkbox", { name: "Write anyway" }).check();
   await page.getByRole("dialog").getByRole("button", { name: /^Write \d+ changes?$/ }).click();
   await expect(page.getByRole("dialog")).toContainText("Read back: the radio holds the table.", { timeout: 60_000 });
   const log = (await page.evaluate(() => (window as any).ferrite.debugLines())).join("\n");

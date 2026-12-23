@@ -20,10 +20,13 @@
   import LibraryDialog from "../components/library/LibraryDialog.svelte";
   import { library } from "../library.svelte";
   import { channels } from "../channels.svelte";
+  import { backedUp } from "../lastbackup.svelte";
   import { backUp, backUpAll, OPEN_ACCEPT, openFile, picked, saveCodeplug } from "../codeplug.svelte";
   import { settings } from "../settings.svelte";
   import { aprsSettings } from "../aprsSettings.svelte";
   import { contacts } from "../contacts.svelte";
+  import { lists } from "../lists.svelte";
+  import { satellites } from "../satellites.svelte";
   import { radio } from "../radio.svelte";
   import { DEV_TOOLS } from "../devtools";
   import { channelChoices, loadCore, type Channel, type Choices } from "../core";
@@ -151,6 +154,10 @@
 
   // Opening the page reads the radio when the table is empty (as Radio Settings does), once the last visit's
   // unwritten changes have been looked for.
+  // console#254: the table behind the radio (changed there since the read, or another radio) is said before a write.
+  $effect(() => {
+    if (connected) return channels.watch();
+  });
   let autoRead = false;
   $effect(() => {
     if (connected && channels.ready && !channels.base && !t.channels.length && !t.zones.length && !busy && !radio.busy && !autoRead) {
@@ -225,7 +232,7 @@
     }
   }
 
-  const anything = $derived(!!(t.channels.length || t.zones.length || channels.presets.length || settings.record || aprsSettings.record || contacts.loaded || contacts.pending));
+  const anything = $derived(!!(t.channels.length || t.zones.length || channels.presets.length || settings.record || aprsSettings.record || contacts.loaded || contacts.pending || lists.pager.any || satellites.any));
 
   function choose(f: () => void) {
     menuOpen = false;
@@ -494,7 +501,7 @@
               <b>Open…</b><span>A codeplug (.ferrite) or an older backup (.json); Write then puts it on the radio</span>
             </button>
             <button role="menuitem" disabled={busy || !anything} onclick={() => choose(() => void saving(saveCodeplug))}>
-              <b>Save as…</b><span>One codeplug (.ferrite): the table with its unwritten changes, and the settings, APRS settings and contacts read or opened</span>
+              <b>Save as…</b><span>One codeplug (.ferrite): the table with its unwritten changes, and the settings, lists and satellites read or opened</span>
             </button>
             <hr />
             <button role="menuitem" disabled={busy} onclick={() => choose(() => chirpInput.click())}>
@@ -511,7 +518,7 @@
               <b>Back up radio…</b><span>A fresh read of the radio's channels to a .ferrite; the table is left alone</span>
             </button>
             <button role="menuitem" disabled={!connected || busy} onclick={() => choose(() => void saving(backUpAll))}>
-              <b>Back up everything…</b><span>A fresh read of channels, settings, APRS settings and lists to one .ferrite</span>
+              <b>Back up everything…</b><span>A fresh read of everything the radio holds to one .ferrite{#if backedUp.text}. Last: {backedUp.text}{/if}</span>
             </button>
             <button role="menuitem" disabled={busy || !pending} onclick={discard}>
               <b>Discard unwritten changes</b><span>The table back as it was read</span>
@@ -542,6 +549,16 @@
   <input bind:this={chirpInput} type="file" accept=".csv,text/csv,.json,application/json" hidden onchange={(e) => pick(e, (s, n) => channels.importChirp(s, n))} />
   <input bind:this={fileInput} type="file" accept={OPEN_ACCEPT} hidden onchange={open} />
 
+  {#if channels.stale}
+    <div class="restored" aria-live="polite" data-k="stale">
+      <span
+        >{channels.stale === "other"
+          ? `This table was read from ${channels.fromName}, not the radio connected now.`
+          : `Changed on the radio since this read${pending ? ": Write keeps both, or read again" : ": read again"}.`}</span
+      >
+      <button class="btn" disabled={busy} onclick={read}>Read again</button>
+    </div>
+  {/if}
   {#if channels.restored}
     <div class="restored" aria-live="polite">
       <span>Restored {plural(channels.restored, "unwritten change")} from your last visit.</span>

@@ -26,6 +26,7 @@ import {
   type SettingsView,
 } from "./core";
 import { RadioError, WriteError, type Link } from "./link";
+import { keepEdits, type KeptEdits } from "./keptEdits.svelte";
 import { prewrite, type Kept } from "./prewrite";
 import { partRadio, radio } from "./radio.svelte";
 
@@ -55,6 +56,9 @@ export type SettingsWriteStep =
 export function reviewStep(plan: SettingsPlan, fresh: Uint8Array, kept: Kept, m: Merged, whole: boolean, radioOnly: string[] = []): SettingsWriteStep {
   return { step: "review", plan, fresh, kept, want: m.record, wantEx: m.extras, radio: m.radio, overridden: m.overridden, whole, radioOnly };
 }
+
+/** The record without the PIN lock, as a .ferrite carries it. */
+const withoutPin = (rec: Uint8Array) => new Uint8Array(settingsRestore(settingsCodeplugPart(rec, {}, "", {})).record);
 
 export const same = (a: Uint8Array | null, b: Uint8Array | null) => !!a && !!b && a.length === b.length && a.every((x, i) => x === b[i]);
 
@@ -111,9 +115,13 @@ class RadioSettings {
   radioOnly: string[] = [];
   /** `base` is a read from the radio (not a file loaded before any read): the write merges the edits onto the radio's
    *  record as it is then (LINK-21.1). */
-  baseFromRadio = false;
+  baseFromRadio = $state(false);
   /** The editor holds a loaded file (a backup, a codeplug): it is written whole. */
-  whole = false;
+  whole = $state(false);
+  /** The last visit's edits are back (or there were none): the pages may read the radio. */
+  ready = $state(false);
+  /** Edits brought back from the last visit, not written or undone yet. */
+  restored = $state(0);
 
   /** Settings whose value differs from what was read. */
   get dirty(): Set<string> {
@@ -122,6 +130,45 @@ class RadioSettings {
     for (const g of this.view.groups) for (const i of g.items) if (this.baseValues[i.id] !== undefined && this.baseValues[i.id] !== i.value) out.add(i.id);
     if (!out.size && !same(this.base, this.record)) out.add("other");
     return out;
+  }
+
+  /** A file opened before any read: none of it is on a radio yet, as far as Console knows. */
+  get fileOnly(): boolean {
+    return !!this.base && !this.baseFromRadio;
+  }
+
+  /** The unwritten changes: the settings edited, and a file opened before any read as one more. */
+  get pending(): number {
+    return this.dirty.size + (this.fileOnly ? 1 : 0);
+  }
+
+  /** The changes in words, for the status line. */
+  get pendingText(): string {
+    const n = this.dirty.size;
+    const changed = n ? `${n} ${n === 1 ? "setting" : "settings"} changed` : "";
+    return this.fileOnly ? `the file${changed && ` and ${changed}`}` : changed;
+  }
+
+  /** What is kept for the next visit, never the PIN lock (it stays the radio's own). */
+  snapshot(): KeptEdits | null {
+    if (!this.base || !this.record) return null;
+    return {
+      base: withoutPin(this.base),
+      baseExtras: this.baseExtras,
+      record: withoutPin(this.record),
+      extras: this.extras,
+      fromRadio: this.baseFromRadio,
+      whole: this.whole,
+      source: this.source,
+      at: Date.now(),
+    };
+  }
+
+  resume(k: KeptEdits) {
+    this.took(k.base, k.baseExtras, `Restored from your last visit (${new Date(k.at).toLocaleString()})${k.whole ? `: ${k.source.replace(/^Restored from your last visit \([^)]*\): /, "")}` : ""}`, k.fromRadio);
+    this.show(k.record, k.extras);
+    this.whole = k.whole;
+    this.keepPin = true;
   }
 
   private show(record: Uint8Array, extras: Extras) {
@@ -188,6 +235,18 @@ class RadioSettings {
 
   revert() {
     if (!this.base) return;
+    // A file opened before any read: undone, there is nothing left (the page reads the radio again).
+    if (this.fileOnly) {
+      this.base = this.record = this.view = null;
+      this.baseExtras = this.extras = {};
+      this.baseValues = {};
+      this.whole = false;
+      this.keepPin = false;
+      this.radioOnly = [];
+      this.refused = {};
+      this.source = "";
+      return;
+    }
     this.show(this.base, this.baseExtras);
     this.whole = false;
     this.radioOnly = [];
@@ -304,4 +363,5 @@ class RadioSettings {
 }
 
 export const settings = new RadioSettings();
+keepEdits(settings, "settings");
 

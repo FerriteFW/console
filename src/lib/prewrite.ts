@@ -7,7 +7,7 @@
 import type { Parts } from "./codeplug.ts";
 
 /** What a write puts on the radio, and so what its kept read holds: the page's part (channels carry the presets). */
-export type PrewriteKind = "channels" | "settings" | "aprs" | "quick" | "waypoints" | "dtmf";
+export type PrewriteKind = "channels" | "settings" | "aprs" | "quick" | "waypoints" | "dtmf" | "pager";
 
 /** One read kept: when, from which radio (its label), and the parts as a .ferrite holds them. */
 export type Kept = { id: number; kind: PrewriteKind; at: Date; radio: string; parts: Parts };

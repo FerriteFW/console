@@ -3,9 +3,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { defaults, keepStarting, merged, picked, toggle, twoWay, type PickSat } from "../../src/lib/satpicks.ts";
 
-const voice = (id: number, status = "active"): PickSat => ({ id, status, tps: [{ up: 145_850_000, kind: "Voice" }] });
-const listen = (id: number): PickSat => ({ id, status: "active", tps: [{ up: 0, kind: "Beacon" }] });
-const aprs = (id: number): PickSat => ({ id, status: "active", tps: [{ up: 145_825_000, kind: "APRS" }] });
+const voice = (id: number, status = "active", short = `S${id}`): PickSat & { short: string } => ({ id, short, status, tps: [{ up: 145_850_000, kind: "Voice" }] });
+const listen = (id: number): PickSat & { short: string } => ({ id, short: `S${id}`, status: "active", tps: [{ up: 0, kind: "Beacon" }] });
+const aprs = (id: number): PickSat & { short: string } => ({ id, short: `S${id}`, status: "active", tps: [{ up: 145_825_000, kind: "APRS" }] });
 const none = new Set<number>();
 
 test("SAT-27: two-way satellites picked to start, receive-only ones off", () => {
@@ -74,4 +74,9 @@ test("SAT-26, SAT-14.1 (console#241): a custom satellite's SSTV bits as typed wi
   const out = keepStarting(r, undefined);
   assert.deepEqual([...out], r);
   assert.notEqual(out as unknown, r as unknown);
+});
+
+test("console#253: satellites taken from a file: listed when no list has them, or when one looks like someone's own", () => {
+  const list = merged([voice(1), voice(2)], [voice(3)], [voice(1), voice(2, "unknown", "MINE"), voice(3, "unknown"), voice(9)]);
+  assert.deepEqual(list.map((s) => `${s.id} ${s.short}`), ["1 S1", "2 MINE", "3 S3", "9 S9"]);
 });

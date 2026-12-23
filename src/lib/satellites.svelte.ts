@@ -3,8 +3,11 @@
 // FM-workable list with the owner's own satellites (SAT-26, from a pasted TLE), the picks (SAT-27: which go on the
 // radio, 32 at most), what the radio holds (READ_MANY of SAT and SAT_INFO), and the write: the clock, then the picked
 // satellites (clear all, records 0..n-1 in order), then the info record with the WMM2025 declination at the radio's
-// position. With "Keep satellites up to date" on, each connect writes the picks when they or the file changed
-// (SAT-21: at most once a day).
+// position. With "Keep satellites up to date" on, a connect gives the satellites the radio holds the file's fresh
+// elements, each in its own place (SAT-21, console#259: at most once a day): it never adds or removes one, as this
+// computer may not know the radio's (picks and own satellites stay on the computer they were made on). Only a radio
+// with none at all gets the picks then. A satellite the
+// radio holds that isn't listed here stays on it, on a Write too, until it is unticked.
 import { untrack } from "svelte";
 import {
   P,
@@ -16,6 +19,7 @@ import {
   satInfoRecord,
   satsParse,
   satsRefresh,
+  satsRefreshHeld,
   satsSyncDue,
   satCustom,
   type SatCustom,
@@ -31,6 +35,7 @@ import { radioPlace } from "./radioplace";
 import { library } from "./library.svelte";
 import { sites } from "./sites.svelte";
 import { keepStarting, merged, picked, toggle } from "./satpicks";
+import { bytesOf, hexOf, readSats, satsJson, type SatsPart } from "./codeplug";
 
 const AUTO_KEY = "satsAutoSync";
 const CLOCK_KEY = "clockOnConnect";
@@ -38,6 +43,11 @@ const CLOCK_KEY = "clockOnConnect";
 const PICKS_KEY = "satsPicks";
 /** SAT-26: the owner's own satellites, as typed (`SatCustom[]`). */
 const CUSTOM_KEY = "satsCustom";
+/** Satellites taken from a .ferrite (console#253), their records as hex: kept while the list doesn't have them. */
+const OPENED_KEY = "satsOpened";
+
+/** Satellites unticked that only a radio holds, or removed from your own: a Write takes them off (console#259). */
+const DROPPED_KEY = "satsDropped";
 
 function stored<T>(key: string, ok: (v: unknown) => boolean): T | null {
   try {
@@ -77,6 +87,8 @@ function storedAuto(): boolean {
   }
 }
 
+/** Your own satellites as text, to compare. */
+const satsRead = (l: SatCustom[]) => l.map((c) => JSON.stringify([c.tle, c.short, c.tps.map((t) => [t.desc, t.mode, t.down, t.up, t.tone])]));
 const nowS = () => Math.floor(Date.now() / 1000);
 
 class Satellites {
@@ -91,6 +103,9 @@ class Satellites {
   held = $state.raw<SatRow[] | null>(null);
   info = $state.raw<SatInfo | null>(null);
   clock = $state.raw<RadioClock | null>(null);
+  /** The radio's records by place, as read; the ones this Console can't read among them. */
+  private places: { at: number; record: Uint8Array; row: SatRow | null }[] = [];
+  private unread = $state.raw<Uint8Array[]>([]);
   /** The link the radio's list was read on. */
   private heldFor: Link | null = null;
   busy = $state("");
@@ -141,6 +156,16 @@ class Satellites {
     this.#picks = v;
     keep(PICKS_KEY, v);
   }
+  /** Satellites taken from a .ferrite, as rows (once the core is up). */
+  #openedHex = $state.raw<string[]>(stored<string[]>(OPENED_KEY, (v) => Array.isArray(v) && v.every((x) => typeof x === "string")) ?? []);
+  private opened = $state.raw<SatRow[]>([]);
+  private setOpened(rows: SatRow[]) {
+    this.opened = rows;
+    this.#openedHex = rows.map((r) => hexOf(r.record));
+    keep(OPENED_KEY, rows.length ? this.#openedHex : null);
+  }
+  /** Satellites opened from a .ferrite, not taken yet: the page offers them (`take`), as Contacts does its own. */
+  pending = $state.raw<{ part: SatsPart; from: string; unread: string[] } | null>(null);
   /** A pick refused (past 32) or a custom satellite's note. */
   pickNote = $state("");
 
@@ -186,24 +211,92 @@ class Satellites {
   /** The list (SAT-26, SAT-27): the file's satellites, a custom one in the place of the file's with its number, then
    * the other custom ones. */
   get list(): SatRow[] {
-    return merged(this.file?.sats ?? [], this.customRows);
+    return merged(this.file?.sats ?? [], this.customRows, this.opened);
   }
 
-  /** SAT-27: the picked catalogue numbers, in the list's order. */
+  /** Satellites only the radio holds, by catalogue number: taken off by the next Write (console#259). */
+  #dropped = $state.raw<number[]>(stored<number[]>(DROPPED_KEY, Array.isArray) ?? []);
+  private setDropped(v: number[]) {
+    this.#dropped = v;
+    keep(DROPPED_KEY, v.length ? v : null);
+  }
+
+  /** What only the radio holds (added on another computer, or gone from the list). */
+  get onlyThere(): SatRow[] {
+    const listed = new Set(this.list.map((s) => s.id));
+    return (this.held ?? []).filter((h) => !listed.has(h.id));
+  }
+
+  /** The ones of those that stay on it: all, until unticked. */
+  private get staying(): SatRow[] {
+    return this.onlyThere.filter((s) => !this.#dropped.includes(s.id));
+  }
+
+  /** SAT-27: the picked catalogue numbers, in the list's order (the default picks leave room for what stays). */
+  private get listPicks(): number[] {
+    return picked(this.list, this.customIds, this.#picks, this.#picks ? this.max : Math.max(0, this.max - this.staying.length - this.unread.length));
+  }
+
+  /** What is ticked: the picks, and what stays on the radio. */
   get pickedIds(): number[] {
-    return picked(this.list, this.customIds, this.#picks, this.max);
+    return [...this.listPicks, ...this.staying.map((s) => s.id)];
   }
 
-  /** What Write and the sync put on the radio (SAT-27): the picked satellites, in the list's order. */
+  /** What Write puts on the radio (SAT-27): the picked satellites, in the list's order, then what stays on it. */
   get toWrite(): SatRow[] {
-    const ids = new Set(this.pickedIds);
-    return this.list.filter((s) => ids.has(s.id));
+    const ids = new Set(this.listPicks);
+    return [...this.list.filter((s) => ids.has(s.id)), ...this.staying];
+  }
+
+  /** Why Write can't run: more satellites than places; "" when it can. */
+  get tooMany(): string {
+    const n = this.toWrite.length + this.unread.length;
+    return n > this.max ? `The radio keeps ${this.max} satellites and ${n} are picked: untick ${n - this.max}.` : "";
+  }
+
+  /** What Write would change on the radio (console#259), by name; null when nothing, or it isn't read. */
+  get changes(): { add: string[]; replace: string[]; off: string[] } | null {
+    if (!this.held) return null;
+    const rows = this.toWrite;
+    const to = new Set(rows.map((s) => s.id));
+    const on = new Map(this.held.map((h) => [h.id, h]));
+    const mine = this.customIds;
+    const differs = (s: SatRow) => {
+      const h = on.get(s.id);
+      return !!h && mine.has(s.id) && hexOf(keepStarting(s.record, h.record)) !== hexOf(h.record);
+    };
+    const c = {
+      add: rows.filter((s) => !on.has(s.id)).map((s) => s.short),
+      replace: rows.filter(differs).map((s) => s.short),
+      off: this.held.filter((h) => !to.has(h.id)).map((s) => s.short),
+    };
+    return c.add.length + c.replace.length + c.off.length ? c : null;
+  }
+
+  /** The radio's satellites as this computer's picks. */
+  useRadios() {
+    const on = new Set((this.held ?? []).map((h) => h.id));
+    this.setDropped(this.#dropped.filter((id) => !on.has(id)));
+    this.setPicks(this.list.filter((s) => on.has(s.id)).map((s) => s.id));
+    this.pickNote = "";
   }
 
   /** SAT-27: a tick changed; past the radio's places it is refused, and `pickNote` says why. */
   pick(id: number, on: boolean) {
+    const others = this.staying.length + this.unread.length;
+    const there = this.onlyThere.find((s) => s.id === id);
+    if (there) {
+      const n = this.listPicks.length + others;
+      if (on && n >= this.max) {
+        this.pickNote = `The radio keeps ${this.max} satellites and ${n} are picked: untick one before picking ${there.short}.`;
+        return false;
+      }
+      this.pickNote = "";
+      this.setDropped(on ? this.#dropped.filter((x) => x !== id) : [...this.#dropped, id]);
+      return true;
+    }
     const name = this.list.find((s) => s.id === id)?.short ?? String(id);
-    const r = toggle(this.list, this.customIds, this.#picks, id, on, this.max, name);
+    const r = toggle(this.list, this.customIds, this.#picks, id, on, this.max, name, others);
     if ("refused" in r) {
       this.pickNote = r.refused;
       return false;
@@ -229,6 +322,7 @@ class Satellites {
       }
     });
     this.customRows = this.#built.filter((r): r is SatRow => !!r);
+    this.opened = this.#openedHex.map((h) => satHeld(bytesOf(h))).filter((r): r is SatRow => !!r);
   }
   /** Each custom satellite's row (null: doesn't read), by its place in `custom`. */
   #built: (SatRow | null)[] = [];
@@ -249,12 +343,13 @@ class Satellites {
     this.#custom = at < 0 ? [...this.#custom, c] : this.#custom.map((x, i) => (i === at ? c : x));
     keep(CUSTOM_KEY, this.#custom);
     this.rebuildCustom();
+    this.setDropped(this.#dropped.filter((x) => x !== row.id));
     const listed = this.file?.sats.find((s) => s.id === row.id);
     const notes: string[] = [];
     if (listed) notes.push(`${listed.short} (catalogue number ${row.id}) is on the list too: yours takes its place; remove yours to have the list's back.`);
     if (was === null && this.#picks !== null) {
       // the default picks every custom satellite already; changed picks get it when there's room
-      const r = toggle(this.list, this.customIds, this.#picks, row.id, true, this.max, row.short);
+      const r = toggle(this.list, this.customIds, this.#picks, row.id, true, this.max, row.short, this.staying.length + this.unread.length);
       if ("picks" in r) this.setPicks(r.picks);
       else notes.push(`Not picked: ${r.refused}`);
     } else if (was === null && !this.pickedIds.includes(row.id)) {
@@ -264,10 +359,12 @@ class Satellites {
     return notes.join(" ");
   }
 
-  /** SAT-26: remove a custom satellite (its pick goes with it; the list's own satellite with its number comes back). */
+  /** SAT-26: remove a custom satellite (its pick goes with it; the list's own satellite with its number comes back).
+   *  The radio's copy goes with the next Write. */
   removeCustom(id: number) {
     const i = this.customIndex(id);
     if (i < 0) return;
+    this.setDropped([...this.#dropped.filter((x) => x !== id), id]);
     this.#custom = this.#custom.filter((_, k) => k !== i);
     keep(CUSTOM_KEY, this.#custom);
     this.rebuildCustom();
@@ -281,7 +378,8 @@ class Satellites {
 
   /** The list's records for the radio, each keeping the starting settings the radio holds for it (by NORAD number). */
   private records(rows: SatRow[]): Uint8Array[] {
-    const held = new Map((this.held ?? []).map((h) => [h.id, h]));
+    // One taken from a .ferrite brings its own starting settings: that's what is being put back.
+    const held = new Map([...(this.held ?? []), ...this.opened].map((h) => [h.id, h]));
     const mine = this.customIds;
     return rows.map((r) => {
       const h = held.get(r.id);
@@ -290,7 +388,7 @@ class Satellites {
         // (the link record's byte 1), its SSTV bits as typed
         return keepStarting(r.record, h?.record);
       }
-      return h ? satsRefresh(this.fileText, [new Uint8Array(h.record)])[0] : new Uint8Array(r.record);
+      return h && this.fileText ? satsRefresh(this.fileText, [new Uint8Array(h.record)])[0] : new Uint8Array(r.record);
     });
   }
 
@@ -320,6 +418,83 @@ class Satellites {
     }
   }
 
+  /** Whether Save as… has satellites to save: read from the radio, picked, or your own. */
+  get any(): boolean {
+    return this.pending !== null || this.held !== null || this.picksChanged || this.#custom.length > 0;
+  }
+
+  /** Your own satellites as typed, among `ids` (all without). */
+  private own(ids?: Set<number>): SatCustom[] {
+    return this.#custom.filter((_, i) => !ids || (this.#built[i] && ids.has(this.#built[i]!.id)));
+  }
+
+  /** The satellites part for Save as… (console#253): the ones a file brought, not used yet; else the picks and what
+   *  Write would put on the radio. */
+  text(saved: string, r: Record<string, string>): string {
+    const p = this.pending?.part;
+    if (p) return satsJson(p.picks, p.satellites.map((s) => ({ id: s.id, short: s.name, record: bytesOf(s.record) })), p.own, saved, r);
+    const rows = this.toWrite;
+    if (!rows.length) return satsJson(this.#picks, this.held ?? [], this.own(), saved, r);
+    const recs = this.records(rows);
+    return satsJson(this.#picks, rows.map((s, i) => ({ id: s.id, short: s.short, record: recs[i] })), this.own(), saved, r);
+  }
+
+  /** The satellites part of a backup: what the radio holds now, the page left alone. A record Console can't read is
+   *  kept as it is. */
+  async backup(saved: string, r: Record<string, string>): Promise<string> {
+    const link = radio.connectedLink;
+    if (!link) throw new Error("Connect to a radio first.");
+    const recs = await link.readMany(P.what.SAT, 0, P.limits.sats);
+    const rows = [...recs]
+      .sort((a, b) => a[0] - b[0])
+      .filter(([, rec]) => rec.length)
+      .map(([, rec]) => ({ id: satHeld(rec)?.id ?? 0, short: satHeld(rec)?.short ?? "", record: rec }));
+    const ids = new Set(rows.map((s) => s.id));
+    this.rebuildCustom();
+    return satsJson([...ids].filter(Boolean), rows, this.own(ids), saved, r);
+  }
+
+  /** A .ferrite's satellites, offered on the page: nothing changes until they're taken. */
+  offer(text: string, from: string) {
+    const all = readSats(text);
+    const reads = (s: { record: string }) => !!satHeld(bytesOf(s.record));
+    const part = { ...all, satellites: all.satellites.filter(reads) };
+    // Records this Console can't read (a newer one's) are named, not dropped quietly.
+    const unread = all.satellites.filter((s) => !reads(s)).map((s) => s.name || `catalogue number ${s.id || "unknown"}`);
+    this.rebuildCustom();
+    this.pending = !unread.length && this.sameAsHere(part) ? null : { part, from, unread };
+  }
+
+  /** Whether a file's satellites are the ones picked here already, with the same starting settings and your own as they
+   *  are: then there is nothing to offer. */
+  private sameAsHere(p: SatsPart): boolean {
+    const now = this.toWrite;
+    const recs = this.records(now);
+    const flags = new Map(now.map((s, i) => [s.id, recs[i][1]]));
+    const mine = new Set(satsRead(this.#custom));
+    return p.satellites.length === now.length && p.satellites.every((s) => flags.get(s.id) === bytesOf(s.record)[1]) && satsRead(p.own).every((c) => mine.has(c));
+  }
+
+  /** The offered satellites into the picks: your own ones join (or replace) this computer's, and the ones no list has
+   *  are kept from their records. Write then puts them on the radio. */
+  async take() {
+    const p = this.pending?.part;
+    if (!p) return;
+    await loadCore();
+    this.rebuildCustom();
+    for (const c of p.own) {
+      const id = satCustom(c).id;
+      const at = this.customIndex(id);
+      this.#custom = at < 0 ? [...this.#custom, c] : this.#custom.map((x, i) => (i === at ? c : x));
+      this.rebuildCustom();
+    }
+    keep(CUSTOM_KEY, this.#custom);
+    this.setOpened(p.satellites.map((s) => satHeld(bytesOf(s.record))).filter((r): r is SatRow => !!r));
+    this.setPicks(p.picks);
+    this.pickNote = "";
+    this.pending = null;
+  }
+
   private async readOn(link: Link) {
     const recs = await link.readMany(P.what.SAT, 0, P.limits.sats);
     const held: SatRow[] = [];
@@ -330,6 +505,8 @@ class Satellites {
     const info = (await link.readMany(P.what.SAT_INFO, 0, 1)).get(0);
     const c = await link.ok(P.msg.CLOCK);
     this.held = held;
+    this.places = [...recs].filter(([i, r]) => r.length && i < P.limits.sats).map(([at, record]) => ({ at, record, row: satHeld(record) }));
+    this.unread = this.places.filter((p) => !p.row).map((p) => p.record);
     this.info = info?.length ? satInfoOf(info) : null;
     this.clock = clockOf(c);
   }
@@ -371,12 +548,19 @@ class Satellites {
     const f = this.file;
     if (!link || !f || !this.supported) return;
     const rows = this.toWrite;
-    this.error = "";
+    this.error = this.tooMany;
     this.notice = "";
+    if (this.error) return;
     radio.busy = this.busy = `Writing ${rows.length} satellites`;
     try {
-      const how = await this.writeOn(link, this.records(rows), f.built);
+      const how = await this.writeOn(link, [...this.records(rows), ...this.unread], f.built);
       this.heldFor = link;
+      this.setDropped([]);
+      // What came from a file is on the radio now: only the ones no list has stay here, to be picked again.
+      if (this.opened.length) {
+        const listed = new Set([...f.sats, ...this.customRows].map((s) => s.id));
+        this.setOpened(this.opened.filter((s) => !listed.has(s.id)));
+      }
       this.notice = `Wrote ${rows.length} ${rows.length === 1 ? "satellite" : "satellites"} and set the radio's clock; ${how}.`;
     } catch (e) {
       this.error = `The satellites didn't write: ${(e as Error).message}`;
@@ -386,9 +570,10 @@ class Satellites {
   }
 
   /**
-   * SAT-21, on each connect: the picked satellites (SAT-27) go on the radio (with the declination and clock) when the radio's set
-   * isn't the picked set (a radio holding none too) or the list is newer than its data, and Console last wrote them more
-   * than a day ago; each keeps the starting settings the radio held for it. No prompt; a toast says so. Quiet when
+   * SAT-21, on each connect (console#259): the satellites the radio holds get the file's fresh elements when the file is
+   * newer than its data and Console last wrote them more than a day ago. Each goes in its own place: none is added or
+   * removed, and your own and ones the file doesn't have stay as they are. A radio with no satellites at all (new, or
+   * reset) gets the picks (Alex, Dec 23, 2026). No prompt; a toast says so. Quiet when
    * anything fails (the page shows errors when opened).
    */
   async connected(link: Link) {
@@ -417,15 +602,28 @@ class Satellites {
       const held = this.held ?? [];
       const f = await this.loadFile(true);
       if (!f || radio.connectedLink !== link) return;
-      const rows = this.toWrite;
-      const ids = (l: { id: number }[]) => l.map((s) => s.id).sort((a, b) => a - b).join(",");
-      const same = ids(held) === ids(rows);
-      if (!rows.length || !satsSyncDue(f.built, same, this.info, nowS())) return;
+      if (!this.places.length) {
+        // A new or reset radio: the picks, as Write would put them on it.
+        const rows = this.toWrite;
+        if (!rows.length || this.tooMany) return;
+        radio.busy = this.busy = `Writing ${rows.length} satellites`;
+        await this.writeOn(link, this.records(rows), f.built);
+        this.toast = `The radio held no satellites: put your ${rows.length} ${rows.length === 1 ? "pick" : "picks"} on it (data of ${f.built_text}).`;
+        return;
+      }
+      if (!held.length || !satsSyncDue(f.built, true, this.info, nowS())) return;
+      const mine = this.customIds;
+      const now = this.places.filter((p) => p.row && !mine.has(p.row.id));
+      const fresh = satsRefreshHeld(this.fileText, now.map((p) => p.record));
+      const writes = now.map((p, i) => ({ index: p.at, record: fresh[i], was: p.record })).filter((w) => hexOf(w.record) !== hexOf(w.was));
       radio.busy = this.busy = "Updating the radio's satellites";
-      await this.writeOn(link, this.records(rows), f.built);
-      this.toast = same
-        ? `Updated the radio's ${rows.length} satellites with fresh elements (data of ${f.built_text}).`
-        : `Put your ${rows.length} picked satellites on the radio (data of ${f.built_text}).`;
+      if (writes.length) await link.writeRecords(P.what.SAT, writes.map(({ index, record }) => ({ index, record })));
+      // The declination for where the radio is; without a position, the one it holds.
+      const pos = await this.position(link);
+      const decl = pos ? wmmDeclination(pos.lat, pos.lon, nowS()) : (this.info?.decl ?? null);
+      await link.writeRecords(P.what.SAT_INFO, [{ index: 0, record: satInfoRecord(decl, f.built, nowS()) }]);
+      await this.readOn(link);
+      if (writes.length) this.toast = `Updated ${writes.length} of the radio's ${held.length} satellites with fresh elements (data of ${f.built_text}).`;
     } catch {
       /* the page shows what's wrong when opened */
     } finally {

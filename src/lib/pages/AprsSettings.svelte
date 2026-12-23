@@ -1,4 +1,5 @@
 <script lang="ts">
+  import RestoredEdits from "../components/RestoredEdits.svelte";
   import WritesNote from "../components/WritesNote.svelte";
   // APRS › APRS Settings: MENU 0 5 as the link changes it: the APRS record (LINK-43: frequency, beacon, power, path,
   // digipeater, SSID, custom path, FX.25) and the settings no record carries (symbol, comment, ambiguity, Mic-E,
@@ -10,6 +11,7 @@
   import SettingsWriteDialog from "../components/SettingsWriteDialog.svelte";
   import { aprsSettings as s } from "../aprsSettings.svelte";
   import { radio } from "../radio.svelte";
+  import { backedUp } from "../lastbackup.svelte";
   import { backUp, backUpAll, OPEN_ACCEPT, openFile, picked, saveCodeplug } from "../codeplug.svelte";
   import type { SettingItem } from "../core";
 
@@ -32,7 +34,7 @@
 
   let autoRead = false;
   $effect(() => {
-    if (connected && !s.record && !s.busy && !autoRead) {
+    if (connected && s.ready && !s.record && !s.busy && !autoRead) {
       autoRead = true;
       void s.read();
     }
@@ -43,7 +45,7 @@
   });
 
   async function read() {
-    if (dirty.size && !confirm("Read from the radio and drop the unwritten edits?")) return;
+    if (s.pending && !confirm("Read from the radio and drop the unwritten edits?")) return;
     await s.read();
   }
 
@@ -88,24 +90,26 @@
       >
         Write to radio…
       </button>
-      <button class="btn quiet" disabled={!dirty.size || busy} onclick={() => s.revert()} title="Back to what was read">Undo edits</button>
+      <button class="btn quiet" disabled={!s.pending || busy} onclick={() => s.revert()} title="Back to what was read">Undo edits</button>
     </div>
     <div class="grp">
       <span class="label">File</span>
       <button class="btn" disabled={busy} onclick={() => fileInput.click()} title="A codeplug (.ferrite) or an older backup (.json) into the editors; Write then puts it on the radio">Open…</button>
       <button class="btn" disabled={busy || !s.record} onclick={() => saving(saveCodeplug)} title="Everything open in Console as one codeplug (.ferrite): these settings with their unwritten edits, the channels, Radio Settings and contacts">Save as…</button>
       <button class="btn" disabled={!connected || busy} onclick={() => saving(() => backUp("aprs"))} title="Read the radio's APRS settings and save them to a .ferrite">Back up APRS</button>
-      <button class="btn" disabled={!connected || busy} onclick={() => saving(backUpAll)} title="Read everything the radio holds over the link (channels, settings, APRS settings, lists) into one .ferrite">Back up everything</button>
+      <button class="btn" disabled={!connected || busy} onclick={() => saving(backUpAll)} title={`Read everything the radio holds over the link into one .ferrite${backedUp.text ? `. Last: ${backedUp.text}` : ""}`}>Back up everything</button>
       <input bind:this={fileInput} type="file" accept={OPEN_ACCEPT} hidden onchange={open} />
     </div>
   </div>
+
+  <RestoredEdits store={s} {busy} />
 
   <div class="pg-status" aria-live="polite" data-status>
     {#if s.busy}
       <span>{s.busy}…</span>
     {:else if s.source}
       <span>{s.source}</span>
-      {#if dirty.size}<span class="dirty">· not written: {dirty.size} {dirty.size === 1 ? "setting" : "settings"} changed</span>{/if}
+      {#if s.pending}<span class="dirty">· not written: {s.pendingText}</span>{/if}
     {:else if connected}
       <span>Read from radio to see its APRS settings, or load a backup.</span>
     {:else}

@@ -95,18 +95,19 @@
   const onMap = $derived(
     choices.find((s) => s.id === shown) ?? rows[0]?.s ?? null,
   );
+  const names = (l: string[]) => (l.length > 6 ? `${l.slice(0, 5).join(", ")} and ${l.length - 5} more` : l.join(", "));
   // where the radio stands against the list
   const radioState = $derived.by(() => {
     if (!connected) return "Connect a radio to put your picks on it.";
     if (!satellites.held) return supported ? "Reading the radio's satellites…" : "This radio's firmware has no satellites over the link: update Ferrite.";
     const held = satellites.held;
     if (!held.length) return "The radio holds no satellites yet: Write puts your picks on it.";
-    const listed = satellites.toWrite;
-    const same = listed.length === held.length && listed.every((s) => heldIds.has(s.id));
+    const c = satellites.changes;
     const stamp = satellites.info?.stamp ?? 0;
-    if (same && file && stamp >= file.built) return `The radio has your picks (${held.length} satellites).`;
-    if (same) return `The radio has your ${held.length} picks with older data: Write updates them${satellites.auto ? " (and the next connect does by itself)" : ""}.`;
-    return `The radio holds ${held.length} satellites, not your picks: Write puts them on it${satellites.auto ? " (and the next connect does by itself)" : ""}.`;
+    if (!c && file && stamp >= file.built) return `The radio has your picks (${held.length} satellites).`;
+    if (!c) return `The radio has your ${held.length} picks with older data: Write updates them${satellites.auto ? " (and the next connect does by itself)" : ""}.`;
+    const does = [c.add.length && `adds ${names(c.add)}`, c.replace.length && `replaces ${names(c.replace)} with yours`, c.off.length && `takes off ${names(c.off)}`].filter((x) => x);
+    return `The radio holds ${held.length} satellites, not your picks: Write ${does.length > 1 ? `${does.slice(0, -1).join(", ")} and ${does.at(-1)}` : does[0]}.`;
   });
 
   const mhz = (hz: number) => (hz / 1e6).toFixed(3);
@@ -160,7 +161,7 @@
       <button class="btn" disabled={!supported || busy} onclick={() => satellites.readRadio().catch(() => {})} title="Read the radio's satellites">Read from radio</button>
       <button
         class="btn primary"
-        disabled={!supported || busy || !file || !satellites.toWrite.length || !!radio.writeRefusal}
+        disabled={!supported || busy || !file || !satellites.toWrite.length || !!satellites.tooMany || !!radio.writeRefusal}
         onclick={() => ((customNote = ""), satellites.write())}
         title="Write the satellite list to the radio, with its clock and the magnetic declination at its position">Write to radio</button
       >
@@ -169,7 +170,7 @@
       <button class="btn quiet" disabled={satellites.loadingFile} onclick={() => satellites.loadFile(true)} title="Fetch the satellite list again">Reload list</button>
     </div>
     <div class="grp">
-      <label class="check" title="On each connect, a radio holding satellites gets fresh elements when the list is newer (at most once a day)">
+      <label class="check" title="On each connect, the satellites on the radio get fresh elements when the list is newer (at most once a day); none is added or removed. A radio with no satellites gets the ones picked here">
         <input type="checkbox" checked={satellites.auto} onchange={(e) => (satellites.auto = e.currentTarget.checked)} />
         Keep satellites up to date
       </label>
@@ -193,7 +194,8 @@
       >
     {/if}
   </div>
-  <div class="pg-status" data-k="radio-state"><span>{radioState}</span></div>
+  <div class="pg-status" data-k="radio-state"><span>{radioState}</span>
+    {#if connected && satellites.held?.length && satellites.changes}<button class="btn quiet" disabled={busy} onclick={() => satellites.useRadios()} title="Pick the satellites the radio holds, in place of the picks on this computer">Use the radio's instead</button>{/if}</div>
   {#if file || satellites.customRows.length}
     <div class="pg-status picks" data-k="picks">
       <span
@@ -205,6 +207,15 @@
       <button class="btn quiet" onclick={() => openForm()} disabled={formOpen && editing === null}>Add your own satellite</button>
     </div>
   {/if}
+  {#if satellites.pending}
+    {@const p = satellites.pending}
+    <div class="pg-banner ok" aria-live="polite" data-k="sats-opened">
+      <span>{p.part.satellites.length} {p.part.satellites.length === 1 ? "satellite" : "satellites"} from {p.from}, not used yet. They take the place of your picks here; Write then puts them on the radio.{#if p.unread.length}{' '}Left out, this Console can't read them: {p.unread.join(", ")}.{/if}</span>
+      <button class="btn primary" onclick={() => satellites.take().catch((e) => (satellites.error = (e as Error).message))}>Use them</button>
+      <button class="btn" onclick={() => (satellites.pending = null)}>Discard</button>
+    </div>
+  {/if}
+  {#if satellites.tooMany}<div class="pg-banner" role="alert" data-k="too-many">{satellites.tooMany}</div>{/if}
   {#if satellites.pickNote}<div class="pg-banner" role="alert" data-k="pick-note">{satellites.pickNote}</div>{/if}
   {#if customNote}<div class="pg-banner ok" aria-live="polite" data-k="custom-note">{customNote}</div>{/if}
 
@@ -283,12 +294,13 @@
             {#each rows as { s, only } (s.id)}
               <tr class="pickable" class:shown={onMap?.id === s.id} data-sat={s.id} title="Show on the map" onclick={() => show(s.id)}>
                 <td class="pick" onclick={(e) => e.stopPropagation()}
-                  >{#if !only}<input
+                  ><input
                       type="checkbox"
                       aria-label="Pick {s.short}"
+                      title={only ? "Only on the radio: it stays there until you untick it and Write" : undefined}
                       checked={pickedIds.has(s.id)}
                       onchange={(e) => pickBox(s, e.currentTarget.checked, e)}
-                    />{/if}</td
+                    /></td
                 >
                 <td
                   ><span class="nm">{s.short}</span>{#if customIds.has(s.id)}<span class="tag blue dim-tag">yours</span>{:else if s.status !== "active" && !only}<span class="tag dim-tag"

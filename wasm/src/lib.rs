@@ -117,14 +117,14 @@ pub fn protocol() -> String {
                   "READ_MAX": ferrite_console_core::link::data::READ_MAX, "SECTOR": ferrite_console_core::link::data::SECTOR },
         "what": { "SETTINGS": what::SETTINGS, "CHANNEL": what::CHANNEL, "ZONE": what::ZONE, "PRESET": what::PRESET, "APRS": what::APRS, "POSITION": what::POSITION,
                   "QUICK": what::QUICK, "WAYPOINT": what::WAYPOINT, "DTMF": what::DTMF, "PRESET_SKIPS": what::PRESET_SKIPS,
-                  "SAT": what::SAT, "SAT_INFO": what::SAT_INFO, "RADIO": what::RADIO, "ACARS_OWN": what::ACARS_OWN, "PAGER_NAME": what::PAGER_NAME },
+                  "SAT": what::SAT, "SAT_INFO": what::SAT_INFO, "RADIO": what::RADIO, "ACARS_OWN": what::ACARS_OWN, "PAGER_NAME": what::PAGER_NAME, "LIST_HASH": what::LIST_HASH },
         "limits": { "channels": channels::MAX_CHANNELS, "zones": ferrite_console_core::radioside::MAX_ZONES, "zoneCap": channels::ZONE_CAP,
-                    "contacts": lists::CONTACT_MAX, "waypoints": lists::WAYPOINT_MAX, "sats": sats::MAX },
+                    "contacts": lists::CONTACT_MAX, "waypoints": lists::WAYPOINT_MAX, "sats": sats::MAX, "listSectors": what::LIST_SECTORS },
         "protocol": ferrite_console_core::link::PROTOCOL,
         "caps": { "LZ": ferrite_console_core::link::caps::LZ, "AUDIO": ferrite_console_core::link::caps::AUDIO, "LINE_CMDS": ferrite_console_core::link::caps::LINE_CMDS },
         "waypointAdd": lists::WAYPOINT_ADD,
         "satAll": ferrite_console_core::link::ADD,
-        "event": { "SUB_HEARD": event::SUB_HEARD, "SUB_MSGS": event::SUB_MSGS, "SUB_UI": event::SUB_UI, "SUB_LOG": event::SUB_LOG, "SUB_STATE": event::SUB_STATE, "STATE": event::STATE, "LOG": event::LOG, "HEARD": event::HEARD,
+        "event": { "SUB_HEARD": event::SUB_HEARD, "SUB_MSGS": event::SUB_MSGS, "SUB_UI": event::SUB_UI, "SUB_LOG": event::SUB_LOG, "SUB_STATE": event::SUB_STATE, "SUB_LISTS": event::SUB_LISTS, "LISTS": event::LISTS, "STATE": event::STATE, "LOG": event::LOG, "HEARD": event::HEARD,
                    "MSG": event::MSG, "MSG_STATE": event::MSG_STATE, "UI": event::UI, "QUIET_MS": event::QUIET_MS, "DICT": liveview::DICT },
         "knobMax": key::KNOB_MAX,
         "keys": keys::NAMES,
@@ -482,19 +482,25 @@ pub fn write_plan(base: &str, want: &str) -> Result<String, JsError> {
     Ok(json(&plan::plan(&b, &w)))
 }
 
-/// The set as a backup file's text. `radio` is JSON `{firmware, callsign, uid, ...}`.
+/// The set as a backup file's text. `radio` is JSON `{firmware, callsign, uid, ...}`; `home` the home channel (CHAN-17)
+/// as JSON: a number, `null` for none, or "" when it isn't known.
 #[wasm_bindgen]
-pub fn backup_file(set: &str, saved: &str, radio: &str) -> Result<String, JsError> {
+pub fn backup_file(set: &str, saved: &str, radio: &str, home: &str) -> Result<String, JsError> {
     let s: plan::Set = from_json(set, "set")?;
     let r = from_json(radio, "radio")?;
-    plan::backup(&s, saved, r).map_err(|p| JsError::new(&format!("{} {}: {}", p.what, p.number, p.error)))
+    let home = if home.is_empty() { None } else { Some(from_json::<Option<u16>>(home, "home")?) };
+    plan::backup_with_home(&s, saved, r, home).map_err(|p| JsError::new(&format!("{} {}: {}", p.what, p.number, p.error)))
 }
 
-/// A backup file back to `{set, saved, radio}`, or why not.
+/// A backup file back to `{set, saved, radio}` and `home` when the file says (a number, or null for none), or why not.
 #[wasm_bindgen]
 pub fn restore_file(text: &str) -> Result<String, JsError> {
     let (set, b) = plan::restore(text).map_err(|e| JsError::new(&e))?;
-    Ok(serde_json::json!({ "set": set, "saved": b.saved, "radio": b.radio }).to_string())
+    let mut out = serde_json::json!({ "set": set, "saved": b.saved, "radio": b.radio });
+    if let Some(h) = b.home {
+        out["home"] = h.into();
+    }
+    Ok(out.to_string())
 }
 
 /// The set's channels as a CHIRP CSV file: `{text, channels, left_out, lost_priority, notes}` (issue #85: what
@@ -1703,6 +1709,13 @@ pub fn sat_held(rec: &[u8]) -> Option<String> {
 pub fn sats_refresh(file: &str, held: &[u8]) -> Result<Vec<u8>, JsError> {
     let recs: Vec<Vec<u8>> = held.chunks(sats::RECORD_LEN).map(<[u8]>::to_vec).collect();
     sats::refresh(file, &recs).map(|v| v.concat()).map_err(|e| JsError::new(&e))
+}
+
+/// SAT-21 (console#259): the update a connect does by itself (`sats::refresh_held`): one record for one, in order.
+#[wasm_bindgen]
+pub fn sats_refresh_held(file: &str, held: &[u8]) -> Result<Vec<u8>, JsError> {
+    let recs: Vec<Vec<u8>> = held.chunks(sats::RECORD_LEN).map(<[u8]>::to_vec).collect();
+    sats::refresh_held(file, &recs).map(|v| v.concat()).map_err(|e| JsError::new(&e))
 }
 
 /// SAT-26: a satellite added in Console (JSON `sats::CustomIn`) as a row with its record (JSON), or what to fix.

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import RestoredEdits from "../components/RestoredEdits.svelte";
   import WritesNote from "../components/WritesNote.svelte";
   // Radio Settings: the radio-wide settings record, grouped and named as the radio's menu (MENU 0) shows it, edited
   // with the menu's own choices, and written back after a backup file and a diff. The menu, its values and its
@@ -8,6 +9,7 @@
   import AirlineTableRow from "../components/AirlineTableRow.svelte";
   import { settings } from "../settings.svelte";
   import { radio } from "../radio.svelte";
+  import { backedUp } from "../lastbackup.svelte";
   import { backUp, backUpAll, OPEN_ACCEPT, openFile, picked, saveCodeplug } from "../codeplug.svelte";
   import { channels } from "../channels.svelte";
   import { dtmf } from "../lists.svelte";
@@ -36,7 +38,7 @@
   // Opening the page reads the radio when there's nothing yet (the record is small: well under a second on the cable).
   let autoRead = false;
   $effect(() => {
-    if (connected && !settings.record && !settings.busy && !autoRead) {
+    if (connected && settings.ready && !settings.record && !settings.busy && !autoRead) {
       autoRead = true;
       void settings.read();
     }
@@ -45,7 +47,7 @@
 
 
   async function read() {
-    if (dirty.size && !confirm("Read from the radio and drop the unwritten edits?")) return;
+    if (settings.pending && !confirm("Read from the radio and drop the unwritten edits?")) return;
     await settings.read();
   }
 
@@ -91,14 +93,14 @@
       >
         Write to radio…
       </button>
-      <button class="btn quiet" disabled={!dirty.size || busy} onclick={() => settings.revert()} title="Back to what was read">Undo edits</button>
+      <button class="btn quiet" disabled={!settings.pending || busy} onclick={() => settings.revert()} title="Back to what was read">Undo edits</button>
     </div>
     <div class="grp">
       <span class="label">File</span>
       <button class="btn" disabled={busy} onclick={() => fileInput.click()} title="A codeplug (.ferrite) or an older backup (.json) into the editors; Write then puts it on the radio">Open…</button>
       <button class="btn" disabled={busy || !settings.record} onclick={() => saving(saveCodeplug)} title="Everything open in Console as one codeplug (.ferrite): these settings with their unwritten edits, the channels, APRS settings and contacts">Save as…</button>
       <button class="btn" disabled={!connected || busy} onclick={() => saving(() => backUp("settings"))} title="Read the radio's settings and save them to a .ferrite">Back up settings</button>
-      <button class="btn" disabled={!connected || busy} onclick={() => saving(backUpAll)} title="Read everything the radio holds over the link (channels, settings, APRS settings, lists) into one .ferrite">Back up everything</button>
+      <button class="btn" disabled={!connected || busy} onclick={() => saving(backUpAll)} title={`Read everything the radio holds over the link into one .ferrite${backedUp.text ? `. Last: ${backedUp.text}` : ""}`}>Back up everything</button>
       <input bind:this={fileInput} type="file" accept={OPEN_ACCEPT} hidden onchange={open} />
     </div>
     {#if view}
@@ -106,12 +108,14 @@
     {/if}
   </div>
 
+  <RestoredEdits store={settings} {busy} />
+
   <div class="status">
     {#if settings.busy}
       <span>{settings.busy}…</span>
     {:else if settings.source}
       <span>{settings.source}</span>
-      {#if dirty.size}<span class="dirty">· not written: {dirty.size} {dirty.size === 1 ? "setting" : "settings"} changed</span>{/if}
+      {#if settings.pending}<span class="dirty">· not written: {settings.pendingText}</span>{/if}
     {:else if connected}
       <span>Read from radio to see its settings, or load a backup.</span>
     {:else}

@@ -2,9 +2,15 @@
 // flows around them: read (READ records over the link, part by part), write (a fresh read kept in memory as the
 // backup first, LINK-21.2, then the diff, then the write session on confirm), CHIRP CSV in and out, files back in.
 // Unwritten edits are kept in IndexedDB (restored on the next visit); each table edit can be undone (`undo`).
+// A write puts the edits on the radio's channels as they are now (chanmerge.ts, console#254): what changed on the radio
+// since the read stays. Where that can't be told (another radio, a whole file, zones moved on both sides) the review
+// names what the write would undo, and asks.
 // Every record layout, check, diff and conversion is the Rust core's; this file only moves them and the files.
 import { saveAs, saveDownload, type SaveResult } from "./download";
 import { backupFailed } from "./backupError";
+import { changedSince, mergeSets, sameJson, type Conflict, type Moved } from "./chanmerge";
+import { idOf } from "./lastbackup.svelte";
+import { hexOf } from "./codeplug";
 import { debugLog } from "./debuglog";
 import {
   P,
@@ -69,15 +75,35 @@ export type Home = number | null | undefined;
 export type HomeOp = { from: number | null; to: number | null };
 /** A read: the set with its positions (LINK-53), its home channel, and its range presets (null: the radio didn't
  *  give them) with their skip lists (LINK-58). */
-export type ReadResult = { set: ChannelSet; home: Home; presets: Preset[] | null };
+export type ReadResult = { set: ChannelSet; home: Home; presets: Preset[] | null; from: From; lists: string };
 /** The table, its home channel and the range presets, as the undo list keeps them. */
-type Snap = { set: ChannelSet; home: Home; presets: Preset[] };
+type Snap = { set: ChannelSet; home: Home; presets: Preset[]; whole: boolean };
+/** Which radio a table was read from: its fingerprint, and its name for the notices. */
+export type From = { id: string; name: string };
+/** Something on the radio that a write would undo or replace (console#254). */
+export type Lost = { what: "channel" | "zone" | "preset" | "home"; kind: "added" | "changed" | "deleted"; number: number; name: string };
+/** What the review says about the radio and the table's read. */
+export type Since = {
+  /** The table was read from another radio (its name), or not from a radio at all (a file, typed). */
+  other: string | null;
+  unread: boolean;
+  /** What the write would undo or replace: it asks first. */
+  lost: Lost[];
+  /** What changed on the radio since the read and stays. */
+  kept: Moved[];
+  keptZones: string[];
+  keptPresets: boolean;
+  /** Channels changed on both sides, and which the owner takes (null: not said yet). */
+  conflicts: Conflict[];
+  take: "mine" | "radio" | null;
+};
 /** The write dialog's steps. */
 /** The range presets' part of a write (null when the table has none to write). */
 type Pre = { presets: PresetPlan | null };
 export type WriteStep =
   | { step: "backup" }
-  | ({ step: "review"; plan: Plan; home: HomeOp | null; fresh: ChannelSet; kept: Backup; drifted: boolean } & Pre)
+  | ({ step: "review"; plan: Plan; home: HomeOp | null; fresh: ChannelSet; kept: Backup; since: Since; /** The owner's OK to what `since.lost` names. */ sure: boolean;
+      /** What the radio holds after the write: the table's edits on its own channels (null: the whole table). */ want: { set: ChannelSet | null; home: Home; presets: Preset[] | null }; /** The home channel would go, but the radio didn't give its own. */ noHome: boolean } & Pre)
   | ({ step: "writing"; plan: Plan; home: HomeOp | null; done: number } & Pre)
   | ({ step: "done"; plan: Plan; home: HomeOp | null; verified: boolean; error: string; written: number; kept: Backup } & Pre);
 
@@ -86,12 +112,6 @@ export const writeCount = (w: { plan: Plan; home: HomeOp | null } & Pre) =>
   w.plan.ops.length + w.plan.positions.length + (w.presets?.ops.length ?? 0) + (w.presets?.skips.length ?? 0) + (w.home ? 1 : 0);
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
-/** JSON with keys sorted: the core's objects come with keys in either struct or sorted order. */
-const canon = (v: unknown): string =>
-  JSON.stringify(v, (_k, x) =>
-    x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])) : x,
-  );
-const sameJson = (a: unknown, b: unknown) => canon(a) === canon(b);
 /** A preset's record as the diff compares it: its fields, not its place in the list or where it was read. */
 const presetRecord = (p: Preset | undefined) => p && { name: p.name, low: p.low, high: p.high, step: p.step, mode: p.mode, resume: p.resume };
 /** A preset as the table's changes count it: its record and its skip list (SCAN-10). */
@@ -137,6 +157,18 @@ class Channels {
   baseHome = $state<Home>(undefined);
   /** The home channel the table wants: it follows its channel through swaps and renumbers (CHAN-18). */
   home = $state<Home>(undefined);
+  /** The table's home channel came from a file (console#257): a write puts it on the radio whatever it holds now. */
+  private homeFromFile = false;
+  /** The radio `base` was read from. */
+  private from = $state.raw<From | null>(null);
+  /** The radio's lists hashes at that read (LINK-71), "" unknown. */
+  private lists = "";
+  /** The table came whole from a file (a backup, a .ferrite): a write makes the radio match it. */
+  private whole = false;
+  /** The table is behind the radio connected: its lists changed since the read, or it is another radio. */
+  stale = $state<"" | "changed" | "other">("");
+  /** The fresh read under review, for `settle`. */
+  private reviewing: (ReadResult & { kept: Backup }) | null = null;
   /** The range presets as read (MENU 0 1 4); null before a read, or from a radio that didn't give them. */
   basePresets = $state<Preset[] | null>(null);
   /** The range presets being edited, numbered in order. */
@@ -192,9 +224,10 @@ class Channels {
     return this.#full;
   }
 
-  /** Whether the table's home channel differs from the one read (only when both are known). */
+  /** Whether the table's home channel differs from the one read. Known with none read: from a file opened first
+   *  (console#257), so it's the file's to write, but a file's "none" is no change worth counting. */
   get homeChanged() {
-    return this.home !== undefined && this.baseHome !== undefined && this.home !== this.baseHome;
+    return this.home !== undefined && (this.baseHome === undefined ? this.home !== null : this.home !== this.baseHome);
   }
 
   /** Rows (by number) that differ from what was read: changed, added; and how many were deleted. */
@@ -211,7 +244,7 @@ class Channels {
   private remember() {
     this.history = [
       ...this.history.slice(-99),
-      { set: clone($state.snapshot(this.table) as ChannelSet), home: this.home, presets: clone($state.snapshot(this.presets) as Preset[]) },
+      { set: clone($state.snapshot(this.table) as ChannelSet), home: this.home, presets: clone($state.snapshot(this.presets) as Preset[]), whole: this.whole },
     ];
   }
 
@@ -222,6 +255,8 @@ class Channels {
     this.history = this.history.slice(0, -1);
     this.table = prev.set;
     this.home = prev.home;
+    this.whole = prev.whole;
+    this.homeFromFile = false;
     this.presets = prev.presets;
   }
 
@@ -241,6 +276,7 @@ class Channels {
     // Something shows at once (an indeterminate bar: total 0), before INFO's answer.
     this.progress = { label: "Reading zones…", done: 0, total: 0 };
     try {
+      const lists = await this.listsHash();
       const info = await link.info();
       // LINK-40: several whole records an answer; the progress moves as each answer arrives.
       const zmap = info.zones
@@ -312,11 +348,113 @@ class Channels {
       } catch {
         home = undefined; // a radio without the record (the demo radio): the home channel isn't known
       }
-      return { set, home, presets };
+      return { set, home, presets, from: this.here(), lists };
     } finally {
       radio.busy = "";
       this.progress = null;
     }
+  }
+
+  /** The radio connected now. */
+  private here(): From {
+    const uid = radio.info?.uid;
+    return { id: uid ? idOf(uid) : `link ${radio.label}`, name: radio.info?.callsign || (uid ? `radio ${idOf(uid).slice(0, 4)}` : radio.label) };
+  }
+
+  /** The name of the radio the table was read from. */
+  get fromName(): string {
+    return this.from?.name ?? "";
+  }
+
+  /** LINK-71: the hash of each sector of the radio's lists, as text; "" from a radio that doesn't give them. */
+  private async listsHash(): Promise<string> {
+    try {
+      const m = await radio.connectedLink!.readMany(P.what.LIST_HASH, 0, P.limits.listSectors);
+      return [...m].sort((a, b) => a[0] - b[0]).map(([i, r]) => `${i}:${hexOf(r)}`).join(" ");
+    } catch {
+      return "";
+    }
+  }
+
+  /** Whether the lists whose hashes moved still hold what `base` says: a record written again the same moves one too.
+   *  A few sectors are looked at (LINK-71: 63 channels each, then the zones' five and the range presets'); more are
+   *  taken as changed. */
+  private async sameLists(was: string, now: string): Promise<boolean> {
+    const link = radio.connectedLink;
+    const base = $state.snapshot(this.base) as ChannelSet | null;
+    if (!link || !base) return false;
+    const old = new Set(was.split(" "));
+    const at = now.split(" ").filter((x) => !old.has(x)).map((x) => parseInt(x));
+    const chans = P.limits.listSectors - 6;
+    if (at.filter((k) => k < chans).length > 3) return false;
+    try {
+      for (const k of at.filter((k) => k < chans)) {
+        const [from, to] = [k * 63, Math.min((k + 1) * 63, P.limits.channels)];
+        const got = decodeSet([], [...(await link.readMany(P.what.CHANNEL, from, to)).values()]).set.channels;
+        for (const [i, r] of await link.readMany(P.what.POSITION, from, to)) {
+          const c = got.find((x) => x.number === i + 1);
+          const p = positionFromRecord(r);
+          if (c && p) c.pos = p;
+        }
+        if (!sameJson(got.sort((a, b) => a.number - b.number), base.channels.filter((c) => c.number > from && c.number <= to).sort((a, b) => a.number - b.number))) return false;
+      }
+      if (at.some((k) => k >= chans && k < P.limits.listSectors - 1)) {
+        const n = (await link.info()).zones;
+        const recs = n ? await link.readMany(P.what.ZONE, 0, n) : new Map<number, Uint8Array>();
+        if (!sameJson(decodeSet([...recs].sort((a, b) => a[0] - b[0]).map(([, r]) => r), []).set.zones, base.zones)) return false;
+      }
+      if (at.includes(P.limits.listSectors - 1)) {
+        const n = (await link.info()).presets;
+        const recs = n ? await link.readMany(P.what.PRESET, 0, n) : new Map<number, Uint8Array>();
+        const got = decodePresets([...recs].sort((a, b) => a[0] - b[0]).map(([, r]) => r)).presets;
+        if (!sameJson(got.map(presetRecord), (this.basePresets ?? []).map(presetRecord))) return false;
+      }
+      return true;
+    } catch {
+      return false; // not known: said, as a change
+    }
+  }
+
+  /** While connected: whether the table is behind the radio (`stale`), looked at now and at each change the radio
+   *  reports (LINK-71's event). The returned function stops it. */
+  watch(): () => void {
+    let due = true;
+    let on = false;
+    const look = async () => {
+      if (!due || on || !this.ready || radio.busy || this.write || this.#reading || !radio.info) return;
+      due = false;
+      on = true;
+      try {
+        if (!this.base || !this.from) this.stale = "";
+        else if (this.from.id !== this.here().id) this.stale = "other";
+        else {
+          const was = this.lists;
+          const now = was ? await this.listsHash() : "";
+          // A read or write meanwhile has its own answer.
+          if (was !== this.lists) return;
+          const moved = !!now && now !== was && !(await this.sameLists(was, now));
+          if (was !== this.lists) return;
+          if (!moved && now) this.lists = now;
+          this.stale = moved ? "changed" : "";
+        }
+      } finally {
+        on = false;
+      }
+    };
+    const stop = [radio.want("channels", P.event.SUB_LISTS), radio.onLists(() => (due = true))];
+    const timer = setInterval(() => void look(), 400);
+    return () => {
+      clearInterval(timer);
+      stop.forEach((f) => f());
+      this.stale = "";
+    };
+  }
+
+  /** The table and `base` are the radio's, as read. */
+  private readFrom(r: { from: From; lists: string }) {
+    this.from = r.from;
+    this.lists = r.lists;
+    this.stale = "";
   }
 
   /** Read into the table (and base). Unwritten edits are dropped: the caller asks first. A read already going is
@@ -325,10 +463,14 @@ class Channels {
     this.#reading ??= (async () => {
       this.error = "";
       try {
-        const { set, home, presets } = await this.readRadio();
+        const got = await this.readRadio();
+        const { set, home, presets } = got;
+        this.readFrom(got);
+        this.whole = false;
         this.base = clone(set);
         this.table = clone(set);
         this.baseHome = this.home = home;
+        this.homeFromFile = false;
         this.basePresets = presets;
         this.presets = clone(presets ?? []);
         this.presetsLoaded = false;
@@ -347,11 +489,13 @@ class Channels {
   /** LINK-21.2: a fresh read, kept in memory as the write's backup (a .ferrite's channels part, with the range
    *  presets when the radio gave them); no file. */
   async backupRadio(): Promise<ReadResult & { kept: Backup }> {
-    const { set, home, presets } = await this.readRadio();
+    const got = await this.readRadio();
+    const { set, home, presets } = got;
     const saved = new Date().toISOString();
     const r = partRadio();
-    const parts = presets ? { channels: backupFile(set, saved, r), presets: presetsFile(presets, saved, r) } : { channels: backupFile(set, saved, r) };
-    return { set, home, presets, kept: prewrite.keep("channels", parts, radio.label) };
+    const part = backupFile(set, saved, r, home); // CHAN-17: the home channel with its channels (console#257)
+    const parts = presets ? { channels: part, presets: presetsFile(presets, saved, r) } : { channels: part };
+    return { ...got, kept: prewrite.keep("channels", parts, radio.label) };
   }
 
   /** The range presets as `.ferrite`'s presets.json, unwritten changes too. */
@@ -378,7 +522,7 @@ class Channels {
 
   /** The table as the channels part's JSON (the backup format: `.ferrite`'s channels.json), unwritten changes too. */
   fileText(saved: string, radio: Record<string, string>): string {
-    return backupFile($state.snapshot(this.table) as ChannelSet, saved, radio);
+    return backupFile($state.snapshot(this.table) as ChannelSet, saved, radio, this.home);
   }
 
   /** A backup file (or a codeplug's channels.json) into the table as unwritten changes (Write then shows the diff
@@ -392,6 +536,12 @@ class Channels {
       const split = zoneSplit(r.set);
       this.remember();
       this.table = split.set;
+      this.whole = true;
+      // console#257: the file's home channel with its channels, when it says (one from before doesn't: left as it is).
+      if (r.home !== undefined) {
+        this.home = r.home;
+        this.homeFromFile = true;
+      }
       this.source = `Loaded ${name} (saved ${r.saved}${r.radio.callsign ? `, ${r.radio.callsign}` : ""})`;
       this.notes = split.notes;
       return true;
@@ -415,30 +565,88 @@ class Channels {
           throw new Error(`stopping the scan: ${(e as Error).message}`);
         }
       }
-      const { set: fresh, home: freshHome, presets: freshPresets, kept } = await this.backupRadio();
-      const plan = writePlan(fresh, this.table);
-      // Range presets: only to a radio that gave them, only when the table holds some of its own (read, loaded from
-      // a file or added: a channels file alone, as Install's old data, never read them and says nothing about
-      // them, so the radio's stay), and only when the table's differ from what it holds now.
-      const want = $state.snapshot(this.presets) as Preset[];
-      const presets = freshPresets && this.presetsOwn ? presetsPlan(freshPresets, this.presetsAgainst(freshPresets, want)) : null;
-      const drifted = (!!this.base && !sameJson(this.base, fresh)) || (!!this.basePresets && !!freshPresets && !sameJson(this.basePresets, freshPresets));
-      // The home channel goes only when the table moved it (a swap or renumber here), and only where the radio's differs.
-      const to = this.home ?? null;
-      const home = this.homeChanged && freshHome !== undefined && freshHome !== to ? { from: freshHome, to } : null;
-      this.write = {
-        step: "review",
-        plan,
-        home,
-        fresh,
-        kept,
-        drifted,
-        presets: presets && (presets.ops.length || presets.problems.length || presets.skips.length) ? presets : null,
-      };
+      this.reviewing = await this.backupRadio();
+      this.review(null);
     } catch (e) {
       this.write = null;
       this.error = backupFailed(e);
     }
+  }
+
+  /** The review from the fresh read. The table's edits go on the radio's channels as they are now, conflicts to `take`'s
+   *  side; or the whole table, naming what that undoes on the radio, when the two can't be told apart. */
+  private review(take: "mine" | "radio" | null) {
+    const r = this.reviewing;
+    if (!r) return;
+    const { set: fresh, home: freshHome, presets: freshPresets, kept } = r;
+    const table = $state.snapshot(this.table) as ChannelSet;
+    const base = $state.snapshot(this.base) as ChannelSet | null;
+    const other = base && this.from && this.from.id !== r.from.id ? this.from.name : null;
+    // The base says what the radio held only when it was read from this one.
+    const mine = base && this.from && !other ? base : null;
+    const drifted = !mine || !sameJson(mine, fresh);
+    let merge = mine && drifted && !this.whole ? mergeSets(mine, table, fresh, take ?? "radio") : null;
+    let plan = writePlan(fresh, merge?.set ?? table);
+    // What the radio added can leave no room (a zone's 256 channels): then the whole table is offered, as asked.
+    if (merge && plan.problems.length) {
+      const all = writePlan(fresh, table);
+      if (!all.problems.length) [merge, plan] = [null, all];
+    }
+    const lost: Lost[] = [];
+    if (drifted && !merge) {
+      const moved = new Set(plan.moves.map((m) => m.from));
+      lost.push(...changedSince(plan.changes, mine, fresh).filter((c) => !(c.what === "channel" && c.kind === "deleted" && moved.has(c.number))));
+    }
+    // Range presets: only to a radio that gave them, only when the table holds some of its own (read, loaded from
+    // a file or added: a channels file alone, as Install's old data, never read them and says nothing about
+    // them, so the radio's stay), and only when the table's differ from what it holds now. The list is taken whole:
+    // changed only on the radio, it stays; changed on both sides, the write asks.
+    const want = $state.snapshot(this.presets) as Preset[];
+    const presetsMoved = !!freshPresets && (!mine || !this.basePresets || !sameJson(this.basePresets.map(presetFields), freshPresets.map(presetFields)));
+    const d = this.#dirty;
+    const keptPresets = presetsMoved && !!mine && !!this.basePresets && !this.presetsLoaded && !d.presets.size && !d.presetsDeleted;
+    const presets = freshPresets && this.presetsOwn && !keptPresets ? presetsPlan(freshPresets, this.presetsAgainst(freshPresets, want)) : null;
+    if (presets && presetsMoved) lost.push(...(presets.changes.filter((c) => c.kind !== "added") as Lost[]));
+    // The home channel goes only when the table moved it (a swap or renumber here) or a file brought it (console#257),
+    // and only where the radio's differs.
+    const to = this.home ?? null;
+    const wanted = this.homeChanged || this.homeFromFile;
+    const home = wanted && freshHome !== undefined && freshHome !== to ? { from: freshHome, to } : null;
+    if (home && home.from !== null && (!mine ? !!base || this.homeFromFile : freshHome !== this.baseHome)) lost.push({ what: "home", kind: "changed", number: home.from, name: "" });
+    // By the names on the radio: those are what would go.
+    const held = new Map(fresh.channels.map((c) => [c.number, c.name]));
+    const nameOf = (c: Lost) => (c.what === "channel" ? held.get(c.number) : c.what === "zone" ? fresh.zones[c.number - 1]?.name : undefined) ?? c.name;
+    this.write = {
+      step: "review",
+      plan,
+      home,
+      fresh,
+      kept,
+      since: {
+        other,
+        unread: !other && !mine,
+        lost: lost.map((c) => ({ ...c, name: nameOf(c) })).sort((a, b) => a.what.localeCompare(b.what) || a.number - b.number),
+        kept: merge?.kept ?? [],
+        keptZones: merge?.keptZones ?? [],
+        keptPresets,
+        conflicts: merge?.conflicts ?? [],
+        take,
+      },
+      sure: false,
+      want: { set: merge?.set ?? null, home: wanted ? this.home : freshHome, presets: keptPresets ? freshPresets : null },
+      noHome: wanted && freshHome === undefined,
+      presets: presets && (presets.ops.length || presets.problems.length || presets.skips.length) ? presets : null,
+    };
+  }
+
+  /** The review's channels changed on both sides: this table's, or the radio's. */
+  settle(take: "mine" | "radio") {
+    if (this.write?.step === "review") this.review(take);
+  }
+
+  /** The owner's OK to what the write undoes on the radio. */
+  agree(sure: boolean) {
+    if (this.write?.step === "review") this.write = { ...this.write, sure };
   }
 
   /** Step 2, on confirm: the write session, then a read back to check. */
@@ -446,7 +654,20 @@ class Channels {
     const w = this.write;
     const link = radio.connectedLink;
     if (!w || w.step !== "review" || !link || w.plan.problems.length) return;
+    if ((w.since.lost.length && !w.sure) || (w.since.conflicts.length && !w.since.take)) return;
     const { plan, home, presets, kept } = w;
+    // What the radio changed joins the table first: a write stopped part way, tried again, must not see it as deleted.
+    if (w.want.set) {
+      this.base = clone(w.fresh);
+      this.baseHome = this.reviewing?.home;
+      this.table = clone(w.want.set);
+      this.history = []; // an undo would take the radio's own out again
+    }
+    if (w.want.home !== undefined) this.home = w.want.home;
+    if (w.want.presets) {
+      this.basePresets = w.want.presets;
+      this.presets = clone(w.want.presets);
+    }
     this.write = { step: "writing", plan, home, done: 0, presets };
     debugLog(`write: ${plan.ops.length} ops (${plan.changes.length} changes), ${plan.positions.length} positions, presets ${presets?.ops.length ?? 0}, home ${home ? "yes" : "no"}; via ${radio.kind} ${radio.baud ?? ""}`);
     let error = "";
@@ -513,13 +734,15 @@ class Channels {
     }
     let verified = false;
     try {
-      const { set: back, home: backHome, presets: backPresets } = await this.readRadio();
+      const got = await this.readRadio();
+      const { set: back, home: backHome, presets: backPresets } = got;
+      this.readFrom(got);
       this.base = clone(back);
       this.baseHome = backHome;
       const cmp = presetFields;
       const presetsSame = !backPresets || !this.presetsOwn || sameJson(backPresets.map(cmp), ($state.snapshot(this.presets) as Preset[]).map((p) => cmp(this.tidy(p))));
-      verified = !error && sameJson(back, this.table) && (this.home === undefined || backHome === this.home) && presetsSame;
-      if (!verified) debugLog(`write: read back DIFFERS: ${readBackDiff(back, this.table)}${presetsSame ? "" : "; range presets differ"}${this.home !== undefined && backHome !== this.home ? `; home ${backHome} not ${this.home}` : ""}`);
+      verified = !error && sameJson(back, this.table) && (this.home === undefined || backHome === undefined || backHome === this.home) && presetsSame;
+      if (!verified) debugLog(`write: read back DIFFERS: ${readBackDiff(back, this.table)}${presetsSame ? "" : "; range presets differ"}${this.home !== undefined && backHome !== undefined && backHome !== this.home ? `; home ${backHome} not ${this.home}` : ""}`);
       else debugLog("write: read back matches");
       if (backPresets) this.basePresets = backPresets;
       // console#40: the table becomes the radio's only when the read back matched it. Otherwise it keeps the edits:
@@ -527,6 +750,8 @@ class Channels {
       if (verified) {
         this.table = clone(back);
         this.home = backHome;
+        this.homeFromFile = false;
+        this.whole = false;
         if (backPresets) this.presets = clone(backPresets);
         this.history = [];
         this.restored = 0;
@@ -541,6 +766,7 @@ class Channels {
 
   closeWrite() {
     this.write = null;
+    this.reviewing = null;
   }
 
   /** CHIRP CSV, or HTCommander's regions file (by its format marker): parse a file for review (applied with
@@ -1055,7 +1281,9 @@ class Channels {
   revert() {
     this.remember();
     this.table = this.base ? clone(this.base) : { zones: [], channels: [] };
+    this.whole = false;
     this.home = this.baseHome;
+    this.homeFromFile = false;
     this.presets = clone(this.basePresets ?? []);
     this.presetsLoaded = false;
     this.restored = 0;
@@ -1073,6 +1301,9 @@ class Channels {
         this.table = saved.table;
         this.baseHome = saved.baseHome;
         this.home = saved.home;
+        this.from = saved.from ?? null;
+        this.lists = saved.lists ?? "";
+        this.whole = saved.whole ?? false;
         this.basePresets = saved.basePresets ?? null;
         this.presets = saved.presets ?? [];
         this.source = `Restored from your last visit (${new Date(saved.at).toLocaleString()})`;
@@ -1099,6 +1330,9 @@ class Channels {
               table: $state.snapshot(this.table),
               baseHome: this.baseHome,
               home: this.home,
+              from: this.from,
+              lists: this.lists,
+              whole: this.whole,
               basePresets: $state.snapshot(this.basePresets),
               presets: $state.snapshot(this.presets),
               at: Date.now(),
@@ -1118,7 +1352,7 @@ class Channels {
   }
 }
 
-type Kept = { base: ChannelSet | null; table: ChannelSet; baseHome?: Home; home?: Home; basePresets?: Preset[] | null; presets?: Preset[]; at: number };
+type Kept = { base: ChannelSet | null; table: ChannelSet; baseHome?: Home; home?: Home; basePresets?: Preset[] | null; presets?: Preset[]; from?: From | null; lists?: string; whole?: boolean; at: number };
 
 /** One record in IndexedDB: the working table and what it was read as. */
 const kept = (() => {
