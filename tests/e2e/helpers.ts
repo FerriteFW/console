@@ -130,6 +130,12 @@ export async function connect(page: Page, screenMs = 10_000) {
   await expect.poll(() => screenId(page), { timeout: screenMs }).not.toBeNull();
 }
 
+/** The same over Bluetooth, where Live View starts paused (console#224): no screen comes until its Start is pressed. */
+export async function connectBluetooth(page: Page) {
+  await page.getByRole("button", { name: "Bridge", exact: true }).click();
+  await expect(page.getByRole("status").first()).toContainText("Connected: Bridge", { timeout: 20_000 });
+}
+
 export async function disconnect(page: Page) {
   const b = page.getByRole("button", { name: "Disconnect" });
   if (await b.isVisible()) {
