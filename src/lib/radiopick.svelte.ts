@@ -36,7 +36,7 @@ class RadioPick {
   get slug(): string {
     const m = radio.shownModel;
     if (m) return m.slug;
-    if (radio.cableSession) return "rt950"; // the cable and Bluetooth are the RT-950 Pro's only
+    if (radio.cableSession) return "rt950"; // the cable is the RT-950 Pro's only
     if (RM08_BUILD && (rm08install.holds || rm08install.chosen)) return "rm08";
     // the tester build's RM-08 pick is rm08install.chosen (above; the pages' RM-08 steps go by it): a kept RM-08 it
     // no longer holds (its wizard put back) is the RT-950 Pro's pages, as they show
@@ -83,7 +83,7 @@ class RadioPick {
   follow() {
     const s = this.slug;
     if (s && s !== this.kept && radioCard(s) && !radioCard(s)!.soon && (this.known || radio.cableSession || (RM08_BUILD && s === "rm08"))) this.keep(s);
-    // a cable or Bluetooth session is the RT-950 Pro's: the RM-08's pick (its wizard's state) lets go
+    // an RT-950 Pro's session (sessionkind.ts): the RM-08's pick (its wizard's state) lets go
     if (RM08_BUILD && radio.cableSession && rm08install.chosen && !rm08install.holds) chooseRm08(false);
     if (this.known) this.choosing = false;
   }

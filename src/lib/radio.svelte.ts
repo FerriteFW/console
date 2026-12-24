@@ -2,6 +2,7 @@
 // when the radio asks for it, INFO, the cable's faster rate, then the screen: the UI readback polled on the cable,
 // and on Bluetooth the radio's own compact updates (LINK-47, LINK-48) through a subscription (LINK-46), which also
 // carries the APRS events the APRS pages ask for.
+import { bluetoothNote, rt950Session } from "./sessionkind";
 import { liveAtConnect, liveStreams } from "./livegate";
 import { debugLog } from "./debuglog";
 import { loadCore, modelById, newLiveClient, P, parseEvent, RM08, RT950, useCoreFor, type LiveClient, type RadioModel, parseUi, stateMerge, stateParse, tunePayload, type AprsEvent, type Hello, type Info, type RadioNow, type TuneOp, type Ui } from "./core";
@@ -173,10 +174,10 @@ class Radio {
   }
 
   /** The radio whose pages Console shows: the one connected, else an RM-08 found over USB without the link. */
-  /** A session over the programming cable or Bluetooth (being opened, or open): only the RT-950 Pro speaks there,
-   *  never the RM-08 (USB only), so the pages show the RT-950 Pro's steps whatever was picked. */
+  /** A session only the RT-950 Pro can have (the programming cable; Bluetooth but for an RM-08's), being opened or
+   *  open: the pages show the RT-950 Pro's steps whatever was picked. */
   get cableSession(): boolean {
-    return this.phase !== "idle" && (this.kind === "cable" || this.kind === "bluetooth");
+    return this.phase !== "idle" && rt950Session(this.kind, this.model?.id ?? null, RM08_BUILD);
   }
 
   /** Connected by a wire the radio takes raw writes from (LINK-60): the cable, or the RM-08's USB. */
@@ -537,7 +538,7 @@ class Radio {
     } else if (this.t?.unlock) {
       // LINK-15.1: Bluetooth at 115200 when the radio and its module take it (ferrite decision 285)
       const rate = await link.bleFast().catch(() => 0);
-      if (rate) this.note = rate > 9600 ? "Bluetooth at 115200" : "Bluetooth at 9600";
+      if (rate) this.note = bluetoothNote(rate, this.model?.id ?? null);
       this.bleRate = rate;
     }
     if (this.t?.setBaud) {
