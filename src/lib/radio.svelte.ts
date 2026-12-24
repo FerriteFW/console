@@ -15,6 +15,7 @@ import { BridgeTransport } from "./transport/bridge";
 import { HidTransport, UsbOpenError, type ReportPort } from "./transport/hidpipe";
 import { sleep } from "./transport/types";
 import { RM08_BUILD } from "./rm08build";
+import { EventMirror, SCREEN_EVENT, type MirrorLink } from "./rm08screen";
 import { RM08_SOON, unknownModel } from "./comingsoon";
 import { rm08touch } from "./rm08touch.svelte";
 
@@ -257,6 +258,19 @@ class Radio {
   usbLink(): HidTransport | null {
     return this.phase === "connected" && this.t instanceof HidTransport ? this.t : null;
   }
+
+  /** The RM-08's screen mirror for Live View: its USB link, or over Bluetooth the link's events (LINK-80.1) while
+   *  Live View streams; null when neither. */
+  mirrorLink(): MirrorLink | null {
+    return this.usbLink() ?? (this.mirrorsByEvents && this.liveNow ? this.eventMirror : null);
+  }
+  private get mirrorsByEvents() {
+    return RM08_BUILD && this.phase === "connected" && this.kind === "bluetooth" && this.model?.slug === "rm08";
+  }
+  private eventMirror = new EventMirror(() => {
+    this.resync = true;
+    this.subWake?.();
+  });
 
   stopRetry() {
     if (!this.retrying) return;
@@ -607,6 +621,10 @@ class Radio {
   private event(seq: number, p: Uint8Array) {
     const gap = this.lastEvSeq !== null && seq !== ((this.lastEvSeq + 1) & 0xff);
     this.lastEvSeq = seq;
+    if (p[0] === SCREEN_EVENT) {
+      this.eventMirror.event(p.subarray(1), gap);
+      return;
+    }
     if (p[0] === P.event.UI) {
       if (!(this.subMask & 4) || !this.live_) return;
       const now = performance.now();
@@ -741,7 +759,7 @@ class Radio {
       const link = this.link;
       const want = this.wanted();
       const now = performance.now();
-      if (want & 4 && this.subMask & 4 && now - this.lastUiAt > UI_SILENT_MS) this.resync = true;
+      if (want & 4 && this.subMask & 4 && !this.mirrorsByEvents && now - this.lastUiAt > UI_SILENT_MS) this.resync = true;
       try {
         if (link && (want !== this.subMask || this.resync)) {
           this.resync = false;

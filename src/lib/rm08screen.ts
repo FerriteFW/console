@@ -10,6 +10,8 @@
 // nothing for a while stops by itself), 0 stop.
 
 export const SCREEN_CMD = 0x73; // 's'
+/** ferrite-core's `link::event::SCREEN`: the stream over Bluetooth (LINK-80.1). */
+export const SCREEN_EVENT = 11;
 const SYNC = [0xc2, 0x53, 0x59, 0x4e];
 
 const chash = (c: number) => ((c >> 11) * 3 + ((c >> 5) & 63) * 5 + (c & 31) * 7) & 63;
@@ -120,6 +122,30 @@ export type MirrorLink = {
   onScreen: ((seq: number, data: Uint8Array) => void) | null;
   screen(arg: number): Promise<void>;
 };
+
+/** The mirror over Bluetooth (LINK-80.1): the same stream in the link's `SCREEN` events, each with flags (1: the
+ *  stream starts over here) and the next bytes. The session's subscription starts, keeps and stops it, so asking only
+ *  passes a start on (`restart`). */
+export class EventMirror implements MirrorLink {
+  onScreen: MirrorLink["onScreen"] = null;
+  private n = 0;
+  private restart: () => void;
+
+  constructor(restart: () => void) {
+    this.restart = restart;
+  }
+
+  async screen(arg: number) {
+    if (arg === 1) this.restart();
+  }
+
+  /** An event after its kind byte; `gap`: some event before it was lost. */
+  event(p: Uint8Array, gap: boolean) {
+    if (p[0] & 1) this.n = 0;
+    else this.n += gap ? 2 : 1;
+    this.onScreen?.(this.n & 0xffff || (p[0] & 1 ? 0 : 1), p.slice(1));
+  }
+}
 
 /** One viewer: starts the radio's mirror, keeps it on, starts over after a lost report, stops it. */
 export class Mirror {

@@ -1,7 +1,7 @@
 // src/lib/rm08screen.ts: the RM-08's screen mirror (LINK-80) decoded as tools/rm08_screen.py does.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Mirror, MirrorDecoder } from "../../src/lib/rm08screen.ts";
+import { EventMirror, Mirror, MirrorDecoder } from "../../src/lib/rm08screen.ts";
 
 const SYNC = [0xc2, 0x53, 0x59, 0x4e];
 const win = (x0: number, y0: number, x1: number, y1: number) => [0xc1, x0 & 255, x0 >> 8, y0 & 255, y0 >> 8, x1 & 255, x1 >> 8, y1 & 255, y1 >> 8];
@@ -40,4 +40,25 @@ test("the viewer starts, keeps on, starts over after a lost report and stops", a
   m.stop();
   assert.deepEqual(asked, [1, 1, 0]);
   assert.equal(link.onScreen, null);
+});
+
+test("over Bluetooth the stream comes in events: a lost one starts it over, once", () => {
+  let restarts = 0;
+  const link = new EventMirror(() => restarts++);
+  const m = new Mirror(link, 8, 4);
+  m.start();
+  assert.equal(restarts, 1);
+  // the first event may begin with nothing useful before SYNC; an op goes on in the next event
+  link.event(new Uint8Array([1, ...SYNC, 0xc0, 1]), false);
+  link.event(new Uint8Array([0, 0x00]), false);
+  assert.equal(m.dec.px[0], 1);
+  assert.equal(restarts, 1);
+  link.event(new Uint8Array([0, 0x41]), true); // one lost before this
+  assert.equal(restarts, 2);
+  assert.equal(m.dec.px[1], 0, "nothing drawn from after the gap");
+  link.event(new Uint8Array([0, 0x41]), false); // still the old stream
+  assert.equal(restarts, 2);
+  link.event(new Uint8Array([1, ...SYNC, 0xc0, 2, 0]), false);
+  assert.deepEqual([m.dec.syncs, restarts], [2, 2]);
+  m.stop();
 });
