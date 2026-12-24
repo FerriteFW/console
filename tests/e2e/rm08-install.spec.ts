@@ -150,6 +150,9 @@ test("rm08: backup, install (English built in), update, back to stock", async ({
   await shots(page, info, "rm08-install-power");
   await atStep(page, "install", 4, 120_000);
   await expect(w.getByRole("region", { name: "Installed" })).toBeVisible();
+  // INST-10.3: SSB from the backup's MCU dump. The tests' stock carries no patch (Ferrite never ships it), and the
+  // install says so; with FERRITE_SSB_FROM (rm08files.py) it has the owner's own, and it goes in
+  await expect(w.locator('[data-k="rm08-ssb"]')).toContainText(process.env.FERRITE_SSB_FROM ? "the patch from your backup is in and checked" : "no patch found in the backup");
   await shots(page, info, "rm08-install-done");
   expect(flashed()).toEqual(["reader", "ferrite"]);
   await expect(status(page)).toContainText("Connected: Bridge (RM-08 USB", { timeout: 30_000 });
@@ -159,8 +162,15 @@ test("rm08: backup, install (English built in), update, back to stock", async ({
   await w.getByRole("button", { name: "Close", exact: true }).click();
   await expect(w).toHaveCount(0);
 
-  // 3. The update from Firmware: its wizard
+  // 3. The update from Firmware: its wizard; Add SSB there takes the RM-08's own files, not a .BTF (INST-10.2)
   await page.evaluate(() => (location.hash = "#/firmware"));
+  const ssb = page.getByRole("region", { name: "SSB" });
+  if (process.env.FERRITE_SSB_FROM) await expect(ssb.locator('[data-k="ssb-held"]')).toContainText("This radio has SSB", { timeout: 30_000 });
+  else {
+    await expect(ssb.locator('[data-k="ssb-held"]')).toContainText("the backup Console took before Ferrite went in (.fbin)", { timeout: 30_000 });
+    await page.getByLabel("Stock firmware for SSB").setInputFiles({ name: "rm08-backup.fbin", mimeType: "application/zip", buffer: fbin });
+    await expect(ssb.locator('[data-k="ssb-error"]')).toContainText("No SSB patch in rm08-backup.fbin. Choose the backup");
+  }
   await page.getByRole("region", { name: "Ferrite update file" }).getByRole("button", { name: "Update Ferrite…" }).click();
   await atStep(page, "update", 0);
   await chooseFfw(page);
@@ -543,3 +553,15 @@ test("rm08: an update file with nothing for the RM-08 is refused", async ({ page
   await expect(card.locator('[data-k="rm08-ffw-error"]')).toContainText("nothing in this file for the RM-08 (it has: RT-950 Pro)");
   await expect(card.getByRole("button", { name: "Install Ferrite" })).toBeDisabled();
 });
+
+for (const [from, state] of [["rm08py.fbin", "state-ssb.json"], ["stock.binX", "state-ssb2.json"]] as const)
+  test(`rm08: Add SSB takes the patch from ${from} (INST-10.2)`, async ({ page }, info) => {
+    test.skip(!process.env.FERRITE_SSB_FROM, "the owner's own stock file: FERRITE_SSB_FROM (the patch is never in the tests)");
+    await open(page, state, "ferrite", "firmware");
+    const card = page.getByRole("region", { name: "SSB" });
+    await expect(card.locator('[data-k="ssb-held"]')).toContainText("no SSB yet", { timeout: 30_000 });
+    await page.getByLabel("Stock firmware for SSB").setInputFiles(file(from));
+    await expect(card.locator('[data-k="ssb-notice"]')).toContainText("SSB added and checked", { timeout: 60_000 });
+    await expect(card.locator('[data-k="ssb-held"]')).toContainText("This radio has SSB");
+    await shots(page, info, `rm08-ssb-added-${from}`);
+  });

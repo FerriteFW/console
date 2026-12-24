@@ -117,11 +117,12 @@ mod tests {
         let mut l = Line::new();
         let mut out = [0u8; 239];
         let n = t.update(
-            |i, b| {
-                ferrite_app::uistate::line(&rs.app, &rs.store, &dev, &LiveAll::default(), i, &mut l).then(|| {
-                    b[..l.len()].copy_from_slice(l.as_bytes());
-                    l.len()
-                })
+            |put| {
+                let mut i = 0;
+                while ferrite_app::uistate::line(&rs.app, &rs.store, &dev, &LiveAll::default(), i, &mut l) {
+                    put(l.as_bytes());
+                    i += 1;
+                }
             },
             &mut out,
         )?;
