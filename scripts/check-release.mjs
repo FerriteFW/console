@@ -28,7 +28,7 @@ const code = files.filter((p) => /\.(js|html)$/.test(p)).map((p) => readFileSync
 // Texts only the RM-08's entry points carry: the wizard (its saved place, its power-on prompt), the radio choice,
 // the connect modal's and the bar's USB way, the picker's, the RM-08 install's saved job, and the Ferrite Touch
 // panel's way in (the bar's button, its dialog, its saved address).
-const MARKS = ["rm08-wizard", "EXIT and BAND", "The mobile radio, over its USB-C DATA port", "The RM-08's USB-C DATA port: Live View", "Connect with USB", "Pick the RM-08", "rm08-job", "rm08-chosen", "Ferrite Touch", "ferrite-console-touch"];
+const MARKS = ["rm08-wizard", "EXIT and BAND", "The mobile radio, over USB-C, Bluetooth or your network", "The RM-08's USB-C DATA port: Live View", "Connect with USB", "Pick the RM-08", "rm08-job", "rm08-chosen", "Ferrite Touch", "ferrite-console-touch"];
 const problems = [];
 for (const m of MARKS) if (code.includes(m) !== rm08) problems.push(rm08 ? `missing: "${m}"` : `RM-08 text in the build: "${m}"`);
 
