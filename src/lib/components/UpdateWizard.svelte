@@ -28,7 +28,7 @@
   const busy = $derived(firmware.running || radio.phase === "updating");
 
   // UPD-29 (decision 477): the battery, read when the wizard opens and again on asking; below 50% a warning to
-  // accept, below 30% refused. A fixed supply (the RM-08): its volts, refused below 11.5 V.
+  // accept, below 30% refused. A fixed supply (the RM-08): its volts, refused below 11.7 V.
   let power = $state<{ pct: number; mv: number } | null>(null);
   let reading = $state(false);
   let goOn = $state(false);

@@ -229,7 +229,7 @@
       <dl>
         {#if bar}
           {#if bar.supply !== undefined && bar.supply !== ""}
-            <!-- A fixed supply (the RM-08): its volts, amber at or below 11.5 V, red under 11.0 V (the readback's tier) -->
+            <!-- A fixed supply (the RM-08): its volts, amber at or below 11.7 V, red under 10.6 V (the readback's tier) -->
             <dt>Supply</dt>
             <dd class:warn={n(bar.tier) >= 1} data-k="supply">{(n(bar.supply) / 1000).toFixed(1)} V{n(bar.tier) >= 2 ? " · low" : n(bar.tier) === 1 ? " · sagging" : ""}</dd>
           {:else}

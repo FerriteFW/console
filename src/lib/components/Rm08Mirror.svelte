@@ -1,9 +1,11 @@
 <script lang="ts">
-  // Live View's screen on the RM-08 over USB: Ferrite's screen mirror (LINK-80), the radio's real pixels, in place
+  // Live View's screen on the RM-08: Ferrite's screen mirror (LINK-80), over USB the radio's real pixels, over
+  // Bluetooth its drawing commands (LINK-80.1), in place
   // of the readback the RT-950 Pro sends (the RM-08's Ferrite sends none). rm08screen.ts decodes; this draws what
   // changed once a frame.
   import { onDestroy, onMount } from "svelte";
-  import { Mirror, type MirrorLink } from "../rm08screen";
+  import { newScreenView } from "../core";
+  import { Mirror, ViewDecoder, type MirrorLink } from "../rm08screen";
   import { debugLog } from "../debuglog";
 
   let { link, w = 320, h = 240 }: { link: MirrorLink; w?: number; h?: number } = $props();
@@ -41,7 +43,8 @@
   }
 
   onMount(() => {
-    mirror = new Mirror(link, w, h);
+    const view = link.commands ? newScreenView() : null;
+    mirror = new Mirror(link, w, h, view ? new ViewDecoder(view, w, h) : undefined);
     mirror.start();
     debugLog("rm08 mirror: started");
     frame = requestAnimationFrame(paint);

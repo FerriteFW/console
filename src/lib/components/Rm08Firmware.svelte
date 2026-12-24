@@ -30,7 +30,7 @@
     if (fw === "ferrite") void radio.power().then((p) => (mv = p && p.mv > 0 ? p.mv : null));
     else mv = null;
   });
-  const minMv = $derived(model?.supply.kind === "fixed" ? model.supply.amber_mv : 11500);
+  const minMv = $derived(model?.supply.kind === "fixed" ? model.supply.amber_mv : 11700);
   const supply = $derived(supplyCheck(mv, "updating", minMv));
   const noReading = $derived(
     fw === "ferrite"

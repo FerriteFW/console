@@ -1,7 +1,7 @@
 // Live View over Bluetooth (LINK-47, LINK-48): the simulator's Bluetooth side through a bridge paced as the BT513
 // is (20-byte writes 25 ms apart, ~960 B/s back). Console subscribes (mask 4) and keeps the screen from the radio's
 // compact updates instead of polling the text readback; a lost update is noticed and the whole state asked again.
-import { connect, disconnect, expect, expectScreen, bluetoothBridge, openConsole, screenId, shot, state, test } from "./helpers";
+import { connectBluetooth, disconnect, expect, expectScreen, bluetoothBridge, openConsole, screenId, shot, state, test } from "./helpers";
 
 test.afterEach(async ({ page }) => disconnect(page));
 
@@ -12,8 +12,13 @@ test("bluetooth: Live View from the radio's updates, keys, a lost update put rig
   const sent: Buffer[] = [];
   page.on("websocket", (ws) => ws.on("framesent", (f) => typeof f.payload !== "string" && sent.push(f.payload as Buffer)));
   await openConsole(page, "live", url!);
-  await connect(page, 45_000); // Bluetooth's paced first screen, under a full run's load
-  await expect(page.getByRole("status")).toContainText("Bluetooth");
+  await connectBluetooth(page);
+  await expect(page.getByRole("status").first()).toContainText("Bluetooth");
+  // paused until asked for (console#224)
+  await expect(page.getByText("Live View is paused over")).toBeVisible();
+  expect(await screenId(page)).toBeNull();
+  await page.getByRole("button", { name: "Start Live View", exact: true }).click();
+  await expect.poll(() => screenId(page), { timeout: 45_000 }).not.toBeNull(); // the paced first screen, under a full run's load
   // Live View's updates (4); the panel beside it also takes the event log's new events (8, LINK-57).
   await expect.poll(() => state(page, (f) => (f.radio.subMask as number) & 4), { timeout: 20_000 }).toBe(4);
   await expectScreen(page, "Home");
@@ -60,7 +65,7 @@ test("bluetooth: Read from radio on Channels shows its progress part-way", async
   test.skip(!url, "the simulator only");
   test.setTimeout(120_000);
   await openConsole(page, "channels", url!);
-  await connect(page);
+  await connectBluetooth(page);
   const toolbar = page.getByRole("toolbar", { name: "Channels" });
   const read = toolbar.getByRole("button", { name: "Read from radio" });
   // the page reads on open: that one done first

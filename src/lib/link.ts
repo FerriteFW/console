@@ -53,6 +53,12 @@ export const CLIENT_NAME = "Ferrite Console";
 /** The rates Console raises the cable to with High speed on, best first (LINK-13.3, decision 408). */
 export const cableFastRates = (): number[] => P.timing.cable_fast_rates;
 
+/** LINK-80.2: `SUBSCRIBE`'s flags with the RM-08's screen asked for as pixels (ferrite-core's `link::event::PIXELS`). */
+function withPixels(p: Uint8Array, on: boolean): Uint8Array {
+  if (on) p[2] |= 8;
+  return p;
+}
+
 export class RadioError extends Error {
   constructor(
     readonly ty: number,
@@ -1034,11 +1040,16 @@ export class Link {
   }
 
   /** LINK-46: SUBSCRIBE (mask 0 ends it); `renew` keeps it as it is (a keepalive). The dictionary version. */
-  async subscribe(mask: number, renew = false): Promise<number> {
+  async subscribe(mask: number, renew = false, pixels = false): Promise<number> {
     // LINK-19.5: the Live View with the screen as drawn (every screen then shows whole)
     const texts = (mask & 4) !== 0;
-    const rest = await this.ok(P.msg.SUBSCRIBE, subscribePayload(mask, 0, renew, texts));
+    const rest = await this.ok(P.msg.SUBSCRIBE, withPixels(subscribePayload(mask, 0, renew, texts), pixels));
     return rest[1] ?? 0;
+  }
+
+  /** LINK-80.1: the RM-08's screen events up to counter `seq` have come: a renewal of `mask` that says so. */
+  async screenHas(mask: number, seq: number, pixels = false): Promise<void> {
+    await this.ok(P.msg.SUBSCRIBE, new Uint8Array([...withPixels(subscribePayload(mask, 0, true, (mask & 4) !== 0), pixels), seq]));
   }
 
   /** LINK-44: the whole heard list, newest first, paged by index. */

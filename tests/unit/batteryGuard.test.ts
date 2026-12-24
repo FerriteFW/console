@@ -43,22 +43,22 @@ test("UPD-29: a fraction rounds (29.6 is 30)", () => {
   assert.equal(batteryCheck(49.4, "updating").level, "warn");
 });
 
-// A fixed supply (the RM-08: 13.8 V, core model.rs): volts, refused below 11.5 V, no warning step.
-const RM08_SUPPLY = { kind: "fixed", amber_mv: 11_500, red_mv: 11_000 } as const;
+// A fixed supply (the RM-08: 13.8 V, core model.rs): volts, refused below 11.7 V, no warning step.
+const RM08_SUPPLY = { kind: "fixed", amber_mv: 11_700, red_mv: 10_600 } as const;
 
 test("RM-08: a 13.8 V supply goes ahead, in volts", () => {
-  assert.deepEqual(supplyCheck(13_800, "updating", 11_500), { level: "ok", volts: 13.8 });
-  assert.deepEqual(powerCheck(RM08_SUPPLY, { pct: 0, mv: 11_500 }, "updating"), { level: "ok", volts: 11.5 });
+  assert.deepEqual(supplyCheck(13_800, "updating", 11_700), { level: "ok", volts: 13.8 });
+  assert.deepEqual(powerCheck(RM08_SUPPLY, { pct: 0, mv: 11_700 }, "updating"), { level: "ok", volts: 11.7 });
 });
 
-test("RM-08: below 11.5 V is refused, and says why", () => {
-  for (const mv of [11_499, 11_000, 9_000]) {
+test("RM-08: below 11.7 V is refused, and says why", () => {
+  for (const mv of [11_699, 11_000, 9_000]) {
     const c = powerCheck(RM08_SUPPLY, { pct: 0, mv }, "updating");
     assert.equal(c.level, "refuse", `${mv} mV`);
     assert.equal(batteryAllows(c, true), false);
   }
   const c = powerCheck(RM08_SUPPLY, { pct: 0, mv: 11_200 }, "updating");
-  assert.ok("text" in c && c.text.includes("11.2 V") && c.text.includes("11.5 V") && !c.text.includes("%"));
+  assert.ok("text" in c && c.text.includes("11.2 V") && c.text.includes("11.7 V") && !c.text.includes("%"));
 });
 
 test("RM-08: an unread supply gives the advice in volts, nothing held", () => {

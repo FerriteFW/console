@@ -2012,3 +2012,46 @@ pub fn rm08_stock_binx(stock: &[u8], mcu: &[u8]) -> Result<Vec<u8>, JsError> {
 pub fn rm08_stock_notes(stock: &[u8], mcu: &[u8]) -> String {
     json(&binx::stock_image(stock, mcu).map(|(_, n)| n).unwrap_or_default())
 }
+
+/// The RM-08's screen over Bluetooth (LINK-80.1): its drawing commands drawn here with Ferrite's own code and fonts.
+#[cfg(feature = "radio-rm08")]
+#[wasm_bindgen]
+pub struct ScreenView(ferrite_console_core::ScreenView);
+
+#[cfg(feature = "radio-rm08")]
+#[wasm_bindgen]
+impl ScreenView {
+    #[wasm_bindgen(constructor)]
+    #[allow(clippy::new_without_default)]
+    pub fn new() -> ScreenView {
+        ScreenView(ferrite_console_core::ScreenView::new())
+    }
+
+    pub fn feed(&mut self, bytes: &[u8]) {
+        self.0.feed(bytes)
+    }
+
+    /// Bytes were lost: nothing more is read until the next SYNC.
+    pub fn resync(&mut self) {
+        self.0.resync()
+    }
+
+    /// The radio draws otherwise than this viewer (LINK-80.2): ask it for pixels.
+    pub fn unfit(&self) -> bool {
+        self.0.unfit()
+    }
+
+    /// What changed since the last call (x0, y0, x1, y1, inclusive); empty for nothing.
+    pub fn take_dirty(&mut self) -> Vec<i32> {
+        self.0.take_dirty().map_or(Vec::new(), |(a, b, c, d)| vec![a, b, c, d])
+    }
+
+    /// The whole picture, RGB565, row by row.
+    pub fn pixels(&self) -> Vec<u16> {
+        self.0.px().to_vec()
+    }
+
+    pub fn syncs(&self) -> u32 {
+        self.0.syncs
+    }
+}

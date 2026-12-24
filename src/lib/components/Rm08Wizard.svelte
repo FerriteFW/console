@@ -44,7 +44,7 @@
   $effect(() => {
     if (kind === "update" && fw === "ferrite" && !R.running) void radio.power().then((p) => (mv = p && p.mv > 0 ? p.mv : null));
   });
-  const minMv = $derived(radio.shownModel?.supply.kind === "fixed" ? radio.shownModel.supply.amber_mv : 11500);
+  const minMv = $derived(radio.shownModel?.supply.kind === "fixed" ? radio.shownModel.supply.amber_mv : 11700);
   const volts = $derived(supplyCheck(fw === "ferrite" ? mv : null, "updating", minMv));
   const updatePower = $derived(volts.level === "ok" || (volts.level === "unknown" && supply));
 

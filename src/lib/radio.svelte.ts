@@ -2,6 +2,7 @@
 // when the radio asks for it, INFO, the cable's faster rate, then the screen: the UI readback polled on the cable,
 // and on Bluetooth the radio's own compact updates (LINK-47, LINK-48) through a subscription (LINK-46), which also
 // carries the APRS events the APRS pages ask for.
+import { bluetoothNote, rt950Session } from "./sessionkind";
 import { liveAtConnect, liveStreams } from "./livegate";
 import { debugLog } from "./debuglog";
 import { loadCore, modelById, newLiveClient, P, parseEvent, RM08, RT950, useCoreFor, type LiveClient, type RadioModel, parseUi, stateMerge, stateParse, tunePayload, type AprsEvent, type Hello, type Info, type RadioNow, type TuneOp, type Ui } from "./core";
@@ -14,6 +15,7 @@ import { BridgeTransport } from "./transport/bridge";
 import { HidTransport, UsbOpenError, type ReportPort } from "./transport/hidpipe";
 import { sleep } from "./transport/types";
 import { RM08_BUILD } from "./rm08build";
+import { EventMirror, SCREEN_EVENT, type MirrorLink } from "./rm08screen";
 import { RM08_SOON, unknownModel } from "./comingsoon";
 import { rm08touch } from "./rm08touch.svelte";
 
@@ -173,10 +175,10 @@ class Radio {
   }
 
   /** The radio whose pages Console shows: the one connected, else an RM-08 found over USB without the link. */
-  /** A session over the programming cable or Bluetooth (being opened, or open): only the RT-950 Pro speaks there,
-   *  never the RM-08 (USB only), so the pages show the RT-950 Pro's steps whatever was picked. */
+  /** A session only the RT-950 Pro can have (the programming cable; Bluetooth but for an RM-08's), being opened or
+   *  open: the pages show the RT-950 Pro's steps whatever was picked. */
   get cableSession(): boolean {
-    return this.phase !== "idle" && (this.kind === "cable" || this.kind === "bluetooth");
+    return this.phase !== "idle" && rt950Session(this.kind, this.model?.id ?? null, RM08_BUILD);
   }
 
   /** Connected by a wire the radio takes raw writes from (LINK-60): the cable, or the RM-08's USB. */
@@ -256,6 +258,21 @@ class Radio {
   usbLink(): HidTransport | null {
     return this.phase === "connected" && this.t instanceof HidTransport ? this.t : null;
   }
+
+  /** The RM-08's screen mirror for Live View: its USB link, or over Bluetooth the link's events (LINK-80.1) while
+   *  Live View streams; null when neither. */
+  mirrorLink(): MirrorLink | null {
+    return this.usbLink() ?? (this.mirrorsByEvents && this.liveNow ? this.eventMirror : null);
+  }
+  private get mirrorsByEvents() {
+    return RM08_BUILD && this.phase === "connected" && this.kind === "bluetooth" && this.model?.slug === "rm08";
+  }
+  private eventMirror = new EventMirror(() => {
+    this.resync = true;
+    this.subWake?.();
+  }, async (seq) => {
+    if (this.subMask & 4) await this.link?.screenHas(this.subMask, seq, this.eventMirror.pixels);
+  });
 
   stopRetry() {
     if (!this.retrying) return;
@@ -537,7 +554,7 @@ class Radio {
     } else if (this.t?.unlock) {
       // LINK-15.1: Bluetooth at 115200 when the radio and its module take it (ferrite decision 285)
       const rate = await link.bleFast().catch(() => 0);
-      if (rate) this.note = rate > 9600 ? "Bluetooth at 115200" : "Bluetooth at 9600";
+      if (rate) this.note = bluetoothNote(rate, this.model?.id ?? null);
       this.bleRate = rate;
     }
     if (this.t?.setBaud) {
@@ -606,6 +623,10 @@ class Radio {
   private event(seq: number, p: Uint8Array) {
     const gap = this.lastEvSeq !== null && seq !== ((this.lastEvSeq + 1) & 0xff);
     this.lastEvSeq = seq;
+    if (p[0] === SCREEN_EVENT) {
+      this.eventMirror.event(p.subarray(1), gap, seq);
+      return;
+    }
     if (p[0] === P.event.UI) {
       if (!(this.subMask & 4) || !this.live_) return;
       const now = performance.now();
@@ -740,7 +761,7 @@ class Radio {
       const link = this.link;
       const want = this.wanted();
       const now = performance.now();
-      if (want & 4 && this.subMask & 4 && now - this.lastUiAt > UI_SILENT_MS) this.resync = true;
+      if (want & 4 && this.subMask & 4 && !this.mirrorsByEvents && now - this.lastUiAt > UI_SILENT_MS) this.resync = true;
       try {
         if (link && (want !== this.subMask || this.resync)) {
           this.resync = false;
@@ -748,7 +769,7 @@ class Radio {
             this.live_?.reset();
             this.lastUiAt = now;
           }
-          const dict = await link.subscribe(want);
+          const dict = await link.subscribe(want, false, this.mirrorsByEvents && this.eventMirror.pixels);
           if (gen !== this.generation) return;
           if (want & 4 && dict !== P.event.DICT) {
             this.noEvents = true; // a dictionary this Console doesn't know: poll instead
@@ -758,7 +779,7 @@ class Radio {
           renewAt = performance.now() + RENEW_MS;
           this.wake?.(); // the poll loop starts or stops reading the screen
         } else if (link && want && now >= renewAt) {
-          await link.subscribe(want, true);
+          await link.subscribe(want, true, this.mirrorsByEvents && this.eventMirror.pixels);
           renewAt = performance.now() + RENEW_MS;
         }
       } catch (e) {
