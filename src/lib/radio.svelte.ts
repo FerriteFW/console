@@ -270,6 +270,8 @@ class Radio {
   private eventMirror = new EventMirror(() => {
     this.resync = true;
     this.subWake?.();
+  }, async (seq) => {
+    if (this.subMask & 4) await this.link?.screenHas(this.subMask, seq);
   });
 
   stopRetry() {
@@ -622,7 +624,7 @@ class Radio {
     const gap = this.lastEvSeq !== null && seq !== ((this.lastEvSeq + 1) & 0xff);
     this.lastEvSeq = seq;
     if (p[0] === SCREEN_EVENT) {
-      this.eventMirror.event(p.subarray(1), gap);
+      this.eventMirror.event(p.subarray(1), gap, seq);
       return;
     }
     if (p[0] === P.event.UI) {

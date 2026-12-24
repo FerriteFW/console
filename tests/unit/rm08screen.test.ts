@@ -44,7 +44,7 @@ test("the viewer starts, keeps on, starts over after a lost report and stops", a
 
 test("over Bluetooth the stream comes in events: a lost one starts it over, once", () => {
   let restarts = 0;
-  const link = new EventMirror(() => restarts++);
+  const link = new EventMirror(() => restarts++, async () => {});
   const m = new Mirror(link, 8, 4);
   m.start();
   assert.equal(restarts, 1);
@@ -61,4 +61,20 @@ test("over Bluetooth the stream comes in events: a lost one starts it over, once
   link.event(new Uint8Array([1, ...SYNC, 0xc0, 2, 0]), false);
   assert.deepEqual([m.dec.syncs, restarts], [2, 2]);
   m.stop();
+});
+
+test("over Bluetooth the radio hears what came, every second event, one word at a time", async () => {
+  const said: number[] = [];
+  let let_go = () => {};
+  const link = new EventMirror(() => {}, (seq) => (said.push(seq), new Promise<void>((r) => (let_go = r))));
+  const ev = (seq: number) => link.event(new Uint8Array([0, 0x41]), false, seq);
+  ev(7);
+  assert.deepEqual(said, []);
+  ev(8);
+  assert.deepEqual(said, [8]);
+  ev(9), ev(10), ev(11);
+  assert.deepEqual(said, [8], "the first isn't answered yet");
+  let_go();
+  await new Promise((r) => setTimeout(r));
+  assert.deepEqual(said, [8, 11]);
 });

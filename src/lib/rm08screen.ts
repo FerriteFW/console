@@ -130,17 +130,36 @@ export class EventMirror implements MirrorLink {
   onScreen: MirrorLink["onScreen"] = null;
   private n = 0;
   private restart: () => void;
+  private has: (seq: number) => Promise<unknown>;
+  private unsaid = 0;
+  private seq = 0;
+  private saying = false;
 
-  constructor(restart: () => void) {
+  /** `has`: tells the radio the last event that came. It sends four at most unheard (more overfill the module). */
+  constructor(restart: () => void, has: (seq: number) => Promise<unknown>) {
     this.restart = restart;
+    this.has = has;
   }
 
   async screen(arg: number) {
     if (arg === 1) this.restart();
   }
 
-  /** An event after its kind byte; `gap`: some event before it was lost. */
-  event(p: Uint8Array, gap: boolean) {
+  private async say() {
+    if (this.saying) return;
+    this.saying = true;
+    while (this.unsaid >= 2) {
+      this.unsaid = 0;
+      await this.has(this.seq).catch(() => {}); // unheard, the radio goes on after a second
+    }
+    this.saying = false;
+  }
+
+  /** An event after its kind byte, and its counter; `gap`: some event before it was lost. */
+  event(p: Uint8Array, gap: boolean, seq = 0) {
+    this.seq = seq;
+    this.unsaid++;
+    void this.say();
     if (p[0] & 1) this.n = 0;
     else this.n += gap ? 2 : 1;
     this.onScreen?.(this.n & 0xffff || (p[0] & 1 ? 0 : 1), p.slice(1));

@@ -1041,6 +1041,11 @@ export class Link {
     return rest[1] ?? 0;
   }
 
+  /** LINK-80.1: the RM-08's screen events up to counter `seq` have come: a renewal of `mask` that says so. */
+  async screenHas(mask: number, seq: number): Promise<void> {
+    await this.ok(P.msg.SUBSCRIBE, new Uint8Array([...subscribePayload(mask, 0, true, (mask & 4) !== 0), seq]));
+  }
+
   /** LINK-44: the whole heard list, newest first, paged by index. */
   heard(): Promise<{ count: number; stations: Station[] }> {
     return this.exclusive(async () => {
