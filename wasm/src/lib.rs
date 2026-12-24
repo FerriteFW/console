@@ -1065,6 +1065,24 @@ pub fn image_check(kind: &str, btf: &[u8]) -> String {
     })
 }
 
+/// BACKUP-17: a stock file's own version and SSB patch address, `{version, ssb}`.
+#[wasm_bindgen]
+pub fn stock_file(file: &[u8]) -> String {
+    json(&ferrite_console_core::stockver::stock_file(file))
+}
+
+/// BACKUP-17: the stock version text in an RM-08 backup's MCU dump.
+#[wasm_bindgen]
+pub fn stock_version_in(mcu: &[u8]) -> Option<String> {
+    ferrite_console_core::stockver::version(mcu)
+}
+
+/// BACKUP-17: the RT-950 Pro stock version that keeps the SSB patch at `addr`.
+#[wasm_bindgen]
+pub fn stock_version_at(addr: u32) -> Option<String> {
+    ferrite_console_core::stockver::version_at(addr).map(Into::into)
+}
+
 /// The reader console's lines: `flash` -> `{id, vendor, size}`, `sys` -> `{uid}`, `flashcrc` -> `{crc, size}`; null
 /// when the line isn't one.
 #[wasm_bindgen]

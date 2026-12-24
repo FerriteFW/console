@@ -34,6 +34,8 @@ import {
   rm08ParseMcuChunk,
   rm08StockBinx,
   rm08StockNotes,
+  stockFile,
+  stockVersionIn,
   rm08SysFlash,
   sha256Hex,
   statusText,
@@ -208,7 +210,7 @@ type Rm08Fbin = {
   icons: null;
 };
 
-export type Backup = { spi: Uint8Array; mcu: Uint8Array; uid: string; chip: string; name: string };
+export type Backup = { spi: Uint8Array; mcu: Uint8Array; uid: string; chip: string; name: string; /** BACKUP-17: the stock version it is from. */ stock?: string | null };
 
 /** An RM-08 backup (.fbin) opened: both dumps, each against its manifest. */
 export async function openRm08Backup(b: Uint8Array, name: string): Promise<Backup> {
@@ -223,7 +225,7 @@ export async function openRm08Backup(b: Uint8Array, name: string): Promise<Backu
   if (m.format !== "ferrite-backup") throw new Error("not a Ferrite backup (.fbin)");
   if (!mcu || m.radio !== "rm08") throw new Error("not an RM-08 whole-chip backup: it has no MCU dump (mcu.bin), which the way back needs for stock's icons");
   if (sha256Hex(spi) !== m.spi.sha256 || sha256Hex(mcu) !== m.mcu.sha256) throw new Error("its spi.bin or mcu.bin doesn't match its manifest (a damaged file)");
-  return { spi, mcu, uid: m.radio_id, chip: m.chip, name };
+  return { spi, mcu, uid: m.radio_id, chip: m.chip, name, stock: stockVersionIn(mcu) };
 }
 
 async function rm08Fbin(b: Backup, crc32: string): Promise<Uint8Array> {
@@ -569,7 +571,12 @@ class Rm08Install {
       this.stockNotes = rm08StockNotes(this.stock.bytes, this.backup.mcu);
       this.stockError = "";
     } catch (e) {
-      this.stockError = `${this.stock.name}: ${(e as Error).message}`;
+      // BACKUP-17: another version is refused (the icons come from the backup's own stock): say which one to get
+      const [want, have] = [this.backup.stock, stockFile(this.stock.bytes).version];
+      this.stockError =
+        want && have && want !== have
+          ? `${this.stock.name} is stock ${have}, but your backup is from stock ${want}. Choose Radtel's ${want} file.`
+          : `${this.stock.name}: ${(e as Error).message}`;
     }
   }
 
@@ -1130,7 +1137,7 @@ class Rm08Install {
       if (!m || parseInt(m[2]) * 1024 !== spi.length) throw new Error("The radio's flashcrc didn't answer for the whole chip: take the backup again.");
       if (m[1] !== mine) throw new Error(`The radio's CRC of its chip is ${m[1]}, the backup's ${mine}: take the backup again.`);
       const chip = `${fl.vendor} ${fl.id}, ${fl.size / 1024} KB`;
-      const b: Backup = { spi, mcu, uid, chip, name: `rm08-backup-${uid.replace(/\s+/g, "")}-${stamp()}.fbin` };
+      const b: Backup = { spi, mcu, uid, chip, name: `rm08-backup-${uid.replace(/\s+/g, "")}-${stamp()}.fbin`, stock: stockVersionIn(mcu) };
       this.backupFile = await rm08Fbin(b, mine);
       this.backup = b;
       this.check = backupCheck(spi);

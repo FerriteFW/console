@@ -66,9 +66,23 @@
       <label class="drop" ondragover={(e) => e.preventDefault()} ondrop={(e) => dropped("stock", e)}>
         <input type="file" accept=".btf,.BTF" hidden aria-label="Stock firmware for Back to stock" onchange={(e) => picked("stock", e)} />
         <span class="what">The stock firmware (.BTF)</span>
-        <span>{I.stock ? I.stock.name : "From the radio maker's website: drop it here, or click"}</span>
+        <span>{I.stock ? I.stock.name : I.restoreStockVersion ? `Choose ${I.restoreStockVersion}, from the radio maker's website` : "From the radio maker's website: drop it here, or click"}</span>
       </label>
     </div>
+    <!-- BACKUP-17: the stock version this backup is from. Another one works too, so it's a hint, never a refusal. -->
+    {#if I.restoreBackup}
+      <p class={I.restoreStockSame === false ? "warn" : "sub"} data-k="restore-stock-version">
+        {#if I.restoreStockSame}
+          The stock firmware you chose is the one this backup is from{I.stockFile?.version ? ` (${I.stockFile.version})` : ""}.
+        {:else if I.restoreStockSame === false}
+          This backup is from {I.restoreStockVersion ? `stock ${I.restoreStockVersion}` : "another stock version"}; the file you chose is {I.stockFile?.version ?? "a different one"}. It still works, but the radio won't be on the version it had.
+        {:else if I.restoreStockVersion}
+          This backup is from a radio on stock <strong>{I.restoreStockVersion}</strong>: choose that .BTF to get back what it had.
+        {:else}
+          This backup doesn't say which stock version the radio had. Any stock .BTF for the RT-950 Pro works; the newest is a good choice.
+        {/if}
+      </p>
+    {/if}
     <label class="drop icons" ondragover={(e) => e.preventDefault()} ondrop={(e) => dropped("icons", e)}>
       <input type="file" accept=".bin" hidden aria-label="Menu icons file" onchange={(e) => picked("icons", e)} />
       <span class="what">Stock's menu icons (optional)</span>
