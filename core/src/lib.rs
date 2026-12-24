@@ -75,6 +75,8 @@ pub mod rm08install;
 pub mod rm08stock;
 pub mod satmap;
 pub mod sats;
+#[cfg(feature = "radio-rm08")]
+pub use ferrite_ui::tee::View as ScreenView;
 pub mod session;
 pub mod settings;
 pub mod signature;

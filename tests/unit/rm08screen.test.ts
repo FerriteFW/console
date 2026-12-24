@@ -1,10 +1,28 @@
 // src/lib/rm08screen.ts: the RM-08's screen mirror (LINK-80) decoded as tools/rm08_screen.py does.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { EventMirror, Mirror, MirrorDecoder } from "../../src/lib/rm08screen.ts";
+import { EventMirror, Mirror, MirrorDecoder, ViewDecoder } from "../../src/lib/rm08screen.ts";
 
 const SYNC = [0xc2, 0x53, 0x59, 0x4e];
 const win = (x0: number, y0: number, x1: number, y1: number) => [0xc1, x0 & 255, x0 >> 8, y0 & 255, y0 >> 8, x1 & 255, x1 >> 8, y1 & 255, y1 >> 8];
+
+test("over Bluetooth the core's viewer draws, and says what changed once", () => {
+  let dirty = [1, 2, 3, 4];
+  const fed: number[] = [];
+  const view = { feed: (b: Uint8Array) => void fed.push(...b), resync() {}, take_dirty: () => { const d = dirty; dirty = []; return Int32Array.from(d); }, unfit: () => false, pixels: () => new Uint16Array([7]), syncs: () => 3, free() {} };
+  const d = new ViewDecoder(view, 8, 4);
+  const link = new EventMirror(() => {}, async () => {});
+  assert.equal(link.commands, true);
+  const m = new Mirror(link, 8, 4, d);
+  m.start();
+  link.event(new Uint8Array([1, 0xc4, 9]), false);
+  m.stop();
+  assert.deepEqual(fed, [0xc4, 9]);
+  assert.deepEqual(d.takeDirty(), [1, 2, 3, 4]);
+  assert.equal(d.px[0], 7);
+  assert.equal(d.takeDirty(), null);
+  assert.equal(d.syncs, 3);
+});
 
 test("nothing is drawn before the first SYNC", () => {
   const d = new MirrorDecoder(8, 4);
@@ -77,4 +95,23 @@ test("over Bluetooth the radio hears what came, every second event, one word at 
   let_go();
   await new Promise((r) => setTimeout(r));
   assert.deepEqual(said, [8, 11]);
+});
+
+test("commands of another release: the pixels are asked for, once", () => {
+  let unfit = false;
+  const view = { feed: () => void (unfit = true), resync() {}, unfit: () => unfit, take_dirty: () => new Int32Array(0), pixels: () => new Uint16Array(0), syncs: () => 0, free() {} };
+  const asked: boolean[] = [];
+  const link: EventMirror = new EventMirror(() => void asked.push(link.pixels), async () => {});
+  const m = new Mirror(link, 8, 4, new ViewDecoder(view, 8, 4));
+  m.start();
+  link.event(new Uint8Array([1, 0xc3]), false);
+  link.event(new Uint8Array([1, 0xc2]), false);
+  link.event(new Uint8Array([0, 0xc2]), false);
+  m.stop();
+  assert.deepEqual(asked, [false, true]);
+  // a viewer with no drawing code of its own asks for them from the start
+  const n = new Mirror(link, 8, 4);
+  n.start();
+  n.stop();
+  assert.deepEqual(asked, [false, true, true]);
 });

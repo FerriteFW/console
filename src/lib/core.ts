@@ -192,6 +192,13 @@ export async function useCoreFor(id: number): Promise<void> {
   P = JSON.parse(wasm.protocol());
 }
 
+/** The viewer of the RM-08's screen over Bluetooth (LINK-80.1), from its core; null while another core is in use. */
+export type ScreenView = { feed(b: Uint8Array): void; resync(): void; unfit(): boolean; take_dirty(): Int32Array; pixels(): Uint16Array; syncs(): number; free(): void };
+export const newScreenView = (): ScreenView | null => {
+  const make = (wasm as unknown as { ScreenView?: new () => ScreenView }).ScreenView;
+  return make ? new make() : null;
+};
+
 export const Session = rt950.Session;
 export type Session = rt950.Session;
 /** The demo radio, from the core in use (`useCoreFor(RM08)` first for an RM-08 one). */

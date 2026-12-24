@@ -271,7 +271,7 @@ class Radio {
     this.resync = true;
     this.subWake?.();
   }, async (seq) => {
-    if (this.subMask & 4) await this.link?.screenHas(this.subMask, seq);
+    if (this.subMask & 4) await this.link?.screenHas(this.subMask, seq, this.eventMirror.pixels);
   });
 
   stopRetry() {
@@ -769,7 +769,7 @@ class Radio {
             this.live_?.reset();
             this.lastUiAt = now;
           }
-          const dict = await link.subscribe(want);
+          const dict = await link.subscribe(want, false, this.mirrorsByEvents && this.eventMirror.pixels);
           if (gen !== this.generation) return;
           if (want & 4 && dict !== P.event.DICT) {
             this.noEvents = true; // a dictionary this Console doesn't know: poll instead
@@ -779,7 +779,7 @@ class Radio {
           renewAt = performance.now() + RENEW_MS;
           this.wake?.(); // the poll loop starts or stops reading the screen
         } else if (link && want && now >= renewAt) {
-          await link.subscribe(want, true);
+          await link.subscribe(want, true, this.mirrorsByEvents && this.eventMirror.pixels);
           renewAt = performance.now() + RENEW_MS;
         }
       } catch (e) {

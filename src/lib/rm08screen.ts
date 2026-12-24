@@ -12,11 +12,60 @@
 export const SCREEN_CMD = 0x73; // 's'
 /** ferrite-core's `link::event::SCREEN`: the stream over Bluetooth (LINK-80.1). */
 export const SCREEN_EVENT = 11;
+type ScreenView = import("./core").ScreenView;
 const SYNC = [0xc2, 0x53, 0x59, 0x4e];
 
 const chash = (c: number) => ((c >> 11) * 3 + ((c >> 5) & 63) * 5 + (c & 31) * 7) & 63;
 
-export class MirrorDecoder {
+/** What draws a stream: pixels here ([`MirrorDecoder`], USB), drawing commands in the RM-08's core ([`ViewDecoder`]). */
+export type ScreenDecoder = {
+  readonly w: number;
+  readonly h: number;
+  readonly px: Uint16Array;
+  readonly syncs: number;
+  /** It draws commands, and those that came aren't its own release's (LINK-80.2): it needs pixels. */
+  readonly commands?: boolean;
+  readonly unfit?: boolean;
+  feed(data: Uint8Array): void;
+  resync(): void;
+  takeDirty(): [number, number, number, number] | null;
+};
+
+/** The core's viewer (ferrite_ui::tee): over Bluetooth the radio sends what it draws, about 1 KB a screen, and the
+ *  same drawing code draws it here (LINK-80.1). */
+export class ViewDecoder implements ScreenDecoder {
+  readonly commands = true;
+  px: Uint16Array = new Uint16Array(0);
+  readonly w: number;
+  readonly h: number;
+  private view: ScreenView;
+
+  constructor(view: ScreenView, w = 320, h = 240) {
+    this.view = view;
+    this.w = w;
+    this.h = h;
+  }
+  get syncs() {
+    return this.view.syncs();
+  }
+  get unfit() {
+    return this.view.unfit();
+  }
+  feed(data: Uint8Array) {
+    this.view.feed(data);
+  }
+  resync() {
+    this.view.resync();
+  }
+  takeDirty(): [number, number, number, number] | null {
+    const d = this.view.take_dirty();
+    if (d.length < 4) return null;
+    this.px = this.view.pixels();
+    return [d[0], d[1], d[2], d[3]];
+  }
+}
+
+export class MirrorDecoder implements ScreenDecoder {
   readonly w: number;
   readonly h: number;
   readonly px: Uint16Array;
@@ -119,6 +168,10 @@ export class MirrorDecoder {
 
 /** What the mirror needs from the USB link (HidTransport): its 's' reports, and asking. */
 export type MirrorLink = {
+  /** The stream has drawing commands: the core's viewer reads it. */
+  readonly commands?: boolean;
+  /** Set before a start: the radio sends pixels instead (LINK-80.2). */
+  pixels?: boolean;
   onScreen: ((seq: number, data: Uint8Array) => void) | null;
   screen(arg: number): Promise<void>;
 };
@@ -127,6 +180,8 @@ export type MirrorLink = {
  *  stream starts over here) and the next bytes. The session's subscription starts, keeps and stops it, so asking only
  *  passes a start on (`restart`). */
 export class EventMirror implements MirrorLink {
+  readonly commands = true;
+  pixels = false;
   onScreen: MirrorLink["onScreen"] = null;
   private n = 0;
   private restart: () => void;
@@ -168,21 +223,22 @@ export class EventMirror implements MirrorLink {
 
 /** One viewer: starts the radio's mirror, keeps it on, starts over after a lost report, stops it. */
 export class Mirror {
-  readonly dec: MirrorDecoder;
+  readonly dec: ScreenDecoder;
   private link: MirrorLink;
   private seq: number | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
   /** Reports taken (for "Reading the screen…" until the first). */
   reports = 0;
 
-  constructor(link: MirrorLink, w = 320, h = 240) {
+  constructor(link: MirrorLink, w = 320, h = 240, dec: ScreenDecoder = new MirrorDecoder(w, h)) {
     this.link = link;
-    this.dec = new MirrorDecoder(w, h);
+    this.dec = dec;
   }
 
   start() {
     this.link.onScreen = (seq, data) => this.report(seq, data);
     this.seq = null;
+    if (this.link.commands) this.link.pixels = !this.dec.commands;
     this.ask(1);
     this.timer = setInterval(() => this.ask(2), 1000);
   }
@@ -200,6 +256,10 @@ export class Mirror {
     this.seq = seq;
     this.reports++;
     this.dec.feed(data);
+    if (this.dec.unfit && this.link.commands && !this.link.pixels) {
+      this.link.pixels = true; // another release's fonts or commands: its pixels are always right
+      this.ask(1);
+    }
   }
 
   stop() {
