@@ -38,7 +38,7 @@ export const batteryAllows = (c: BatteryCheck, goOn: boolean): boolean => c.leve
 /** What powers the radio (core.ts `Supply`, from its model): a battery, or a fixed supply with its thresholds. */
 export type SupplyKind = { kind: "battery" } | { kind: "fixed"; amber_mv: number; red_mv: number };
 
-/** A fixed supply (the RM-08: 13.8 V) before `what`: refused below its amber line (11.5 V), where a supply that sags
+/** A fixed supply (the RM-08: 13.8 V) before `what`: refused below its amber line (11.7 V), where a supply that sags
  *  under the write's load may brown the radio out part way. No warning step: volts are either enough or not. */
 export function supplyCheck(mv: number | null | undefined, what: string, minMv: number): BatteryCheck {
   const min = (minMv / 1000).toFixed(1);

@@ -24,7 +24,7 @@ test("each core is built for its radio, and both know both radios alike", { skip
   const rm08 = models.find((m: { id: number }) => m.id === 2);
   assert.deepEqual(
     [rm08.name, rm08.screen, rm08.app_base, rm08.tag, rm08.update, rm08.spi_writes, rm08.supply],
-    ["RM-08", [320, 240], 0x0800_4000, "C8000       ", "binx", true, { kind: "fixed", amber_mv: 11_500, red_mv: 11_000 }],
+    ["RM-08", [320, 240], 0x0800_4000, "C8000       ", "binx", true, { kind: "fixed", amber_mv: 11_700, red_mv: 10_600 }],
   );
   const rt950 = models.find((m: { id: number }) => m.id === 1);
   assert.deepEqual([rt950.screen, rt950.update, rt950.spi_writes, rt950.supply.kind], [[240, 320], "btf", true, "battery"]);

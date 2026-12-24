@@ -90,7 +90,7 @@ pub const MODELS: [RadioModel; 2] = [
         app_base: 0x0800_4000,
         tag: "C8000       ",
         update: Update::Binx,
-        supply: Supply::Fixed { amber_mv: 11_500, red_mv: 11_000 },
+        supply: Supply::Fixed { amber_mv: 11_700, red_mv: 10_600 },
         spi_writes: true,
         install: false,
         bluetooth: true,
