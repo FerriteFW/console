@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { modal } from "../modal";
   // Connect through Ferrite Touch (rm08touch.svelte.ts): the panel's address and access code, kept on this computer;
   // in the desktop app the panels found on the network to pick from. A browser has no way to look (no mDNS), so it
   // offers the saved address and says why there's no list; a page from https (or anywhere but this computer) can't
@@ -71,7 +72,7 @@
 <svelte:window onkeydown={keydown} />
 
 <div class="overlay">
-  <div class="panel" role="dialog" aria-modal="true" aria-labelledby="touch-title" data-k="touch">
+  <div class="panel" role="dialog" aria-modal="true" aria-labelledby="touch-title" use:modal data-k="touch">
     <div class="top">
       <h2 id="touch-title">Connect through Ferrite Touch</h2>
       <button class="btn quiet x" aria-label="Close" disabled={busy} onclick={close}>✕</button>

@@ -15,7 +15,6 @@
   let el: HTMLDivElement;
   let L = $state<Leaflet | null>(null);
   let map: LMap | null = null;
-  let layers: LLayer[] = [];
   let mapError = $state("");
   let wpNote = $state("");
   let now = $state(Date.now());
@@ -73,6 +72,7 @@
       gone = true;
       map?.remove();
       map = null;
+      drawn = new Map();
     };
   });
 
@@ -91,74 +91,129 @@
 
   const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
-  // The markers again whenever the stations, the radio's place or the focus change.
+  /** The markers on the map by key, each with what it was drawn from: only one that changed is drawn again, so an open
+   *  popup stays open and a waypoint being dragged isn't taken away (console#258). */
+  type Shown = { sig: string; layer: LLayer };
+  let drawn = new Map<string, Shown>();
+  type Want = { key: string; sig: string; make: () => LLayer; open?: boolean };
+
+  // Popups are filled when they open, and again as time passes or the station is heard (their markers stay).
+  const stationHtml = (call: string) => {
+    const s = aprs.stations.find((x) => x.call === call);
+    if (!s || s.lat === null || s.lon === null) return esc(call);
+    const d = aprs.me ? distance(aprs.me, { lat: s.lat, lon: s.lon }) : null;
+    return `<b>${esc(s.call)}</b> · ${esc(s.symbol_name)}<br>${esc(ago(s.at, Date.now()))}, heard ${s.times}×${d ? `<br>${distText(d.km, aprs.units)} ${compass(d.deg)}` : ""}<br>${esc(s.path || "direct")}${s.comment ? `<br>${esc(s.comment)}` : ""}`;
+  };
+  $effect(() => {
+    void now;
+    void placed;
+    void aprs.me;
+    for (const x of drawn.values()) if (x.layer.isPopupOpen()) x.layer.getPopup()?.update();
+  });
+
+  // The markers follow the stations, the radio's place and the focus.
   $effect(() => {
     const l = L;
     const m = map;
     if (!l || !m) return;
-    for (const x of layers) x.remove();
-    layers = [];
     const pts: [number, number][] = [];
+    const want: Want[] = [];
+    const named = placed.length <= 25;
     for (const s of placed) {
       const ll: [number, number] = [s.lat!, s.lon!];
       pts.push(ll);
-      const d = aprs.me ? distance(aprs.me, { lat: s.lat!, lon: s.lon! }) : null;
-      const mk = l
-        .circleMarker(ll, { radius: s.call.toUpperCase() === focus ? 9 : 6, color: "#0057c2", weight: 2, fillColor: "#4da3ff", fillOpacity: 0.85, className: "aprs-station" })
-        .addTo(m)
-        .bindTooltip(esc(s.call), { permanent: placed.length <= 25, direction: "right", className: "aprs-label" })
-        .bindPopup(
-          `<b>${esc(s.call)}</b> · ${esc(s.symbol_name)}<br>${esc(ago(s.at, now))}, heard ${s.times}×${d ? `<br>${distText(d.km, aprs.units)} ${compass(d.deg)}` : ""}<br>${esc(s.path || "direct")}${s.comment ? `<br>${esc(s.comment)}` : ""}`,
-        );
-      if (s.call.toUpperCase() === focus) mk.openPopup();
-      layers.push(mk);
+      const { call } = s;
+      const on = call.toUpperCase() === focus;
+      want.push({
+        key: `s:${call}`,
+        sig: `${ll}|${on}|${named}`,
+        open: on,
+        make: () =>
+          l
+            .circleMarker(ll, { radius: on ? 9 : 6, color: "#0057c2", weight: 2, fillColor: "#4da3ff", fillOpacity: 0.85, className: "aprs-station" })
+            .addTo(m)
+            .bindTooltip(esc(call), { permanent: named, direction: "right", className: "aprs-label" })
+            .bindPopup(() => stationHtml(call)),
+      });
     }
     if (aprs.me) {
-      const ll: [number, number] = [aprs.me.lat, aprs.me.lon];
-      pts.push(ll);
-      layers.push(
-        l
-          .circleMarker(ll, { radius: 8, color: "#7a2", weight: 3, fillColor: "#7ce38b", fillOpacity: 0.9, className: "aprs-me" })
-          .addTo(m)
-          .bindTooltip(`This radio (${esc(aprs.me.from)})`, { direction: "right" }),
-      );
+      const { lat, lon, from } = aprs.me;
+      pts.push([lat, lon]);
+      want.push({
+        key: "me",
+        sig: `${lat},${lon}|${from}`,
+        make: () =>
+          l
+            .circleMarker([lat, lon], { radius: 8, color: "#7a2", weight: 3, fillColor: "#7ce38b", fillOpacity: 0.9, className: "aprs-me" })
+            .addTo(m)
+            .bindTooltip(`This radio (${esc(from)})`, { direction: "right" }),
+      });
     }
     if (!aprs.me && here) {
-      layers.push(
-        l
-          .circleMarker(here, { radius: 7, color: "#7a2", weight: 2, fillColor: "#7ce38b", fillOpacity: 0.5, className: "aprs-here" })
-          .addTo(m)
-          .bindTooltip("You (this computer's location)", { direction: "right" }),
-      );
+      const ll = here;
+      want.push({
+        key: "here",
+        sig: `${ll}`,
+        make: () =>
+          l
+            .circleMarker(ll, { radius: 7, color: "#7a2", weight: 2, fillColor: "#7ce38b", fillOpacity: 0.5, className: "aprs-here" })
+            .addTo(m)
+            .bindTooltip("You (this computer's location)", { direction: "right" }),
+      });
     }
     if (at) {
-      layers.push(l.marker(at, { title: "From the Event Log" }).addTo(m).bindTooltip(`${at[0].toFixed(4)}, ${at[1].toFixed(4)}`));
+      const ll = at;
+      want.push({ key: "at", sig: `${ll}`, make: () => l.marker(ll, { title: "From the Event Log" }).addTo(m).bindTooltip(`${ll[0].toFixed(4)}, ${ll[1].toFixed(4)}`) });
     }
     // The waypoints: a diamond each, named; the one asked for (`?wp=`) opened.
     let wpAt: [number, number] | null = null;
+    const wpNamed = wps.length <= 25;
     for (const w of wps) {
       const ll = degrees(w);
       pts.push(ll);
-      const d = aprs.me ? distance(aprs.me, { lat: ll[0], lon: ll[1] }) : null;
-      const mk = l
-        .marker(ll, { icon: l.divIcon({ className: "aprs-wp", html: "<span></span>", iconSize: [14, 14] }), title: w.name, keyboard: false, draggable: true })
-        .addTo(m)
-        .bindTooltip(esc(w.name), { permanent: wps.length <= 25, direction: "right", className: "aprs-label wp-label" })
-        .bindPopup(
-          `<b>${esc(w.name)}</b> · waypoint<br>${ll[0].toFixed(5)}, ${ll[1].toFixed(5)}${d ? `<br>${distText(d.km, aprs.units)} ${compass(d.deg)}` : ""}<br>${esc(SOURCE_WORDS[w.source] ?? w.source)}`,
-        );
-      // Decision 396: dragged, it moves (unwritten until Write)
-      mk.on("dragend", () => {
-        const p = (mk as unknown as LMarker).getLatLng();
-        waypoints.edit(w.key, { lat: Math.round(p.lat * 1e7), lon: Math.round(p.lng * 1e7) });
-        wpNote = `Moved ${w.name}: Write in Waypoints to put it on the radio.`;
+      const { key, name, source } = w;
+      const on = !!wpFocus && name === wpFocus;
+      if (on) wpAt = ll;
+      want.push({
+        key: `w:${key}`,
+        sig: `${ll}|${name}|${source}|${on}|${wpNamed}`,
+        open: on,
+        make: () => {
+          const mk = l
+            .marker(ll, { icon: l.divIcon({ className: "aprs-wp", html: "<span></span>", iconSize: [14, 14] }), title: name, keyboard: false, draggable: true })
+            .addTo(m)
+            .bindTooltip(esc(name), { permanent: wpNamed, direction: "right", className: "aprs-label wp-label" })
+            .bindPopup(() => {
+              const d = aprs.me ? distance(aprs.me, { lat: ll[0], lon: ll[1] }) : null;
+              return `<b>${esc(name)}</b> · waypoint<br>${ll[0].toFixed(5)}, ${ll[1].toFixed(5)}${d ? `<br>${distText(d.km, aprs.units)} ${compass(d.deg)}` : ""}<br>${esc(SOURCE_WORDS[source] ?? source)}`;
+            });
+          // Decision 396: dragged, it moves (unwritten until Write)
+          mk.on("dragend", () => {
+            const p = (mk as unknown as LMarker).getLatLng();
+            waypoints.edit(key, { lat: Math.round(p.lat * 1e7), lon: Math.round(p.lng * 1e7) });
+            wpNote = `Moved ${name}: Write in Waypoints to put it on the radio.`;
+          });
+          return mk;
+        },
       });
-      if (wpFocus && w.name === wpFocus) {
-        mk.openPopup();
-        wpAt = ll;
-      }
-      layers.push(mk);
     }
+    const next = new Map<string, Shown>();
+    for (const w of want) {
+      const was = drawn.get(w.key);
+      if (was?.sig === w.sig) {
+        next.set(w.key, was);
+        drawn.delete(w.key);
+        continue;
+      }
+      const open = was ? was.layer.isPopupOpen() : false;
+      was?.layer.remove();
+      drawn.delete(w.key);
+      const layer = w.make();
+      if (open || w.open) layer.openPopup();
+      next.set(w.key, { sig: w.sig, layer });
+    }
+    for (const x of drawn.values()) x.layer.remove();
+    drawn = next;
     // Fit once per kind of view: the focus (a station, a place) or everything.
     const you: [number, number] | null = aprs.me ? [aprs.me.lat, aprs.me.lon] : here;
     const key = `${focus ?? ""}|${at?.join(",") ?? ""}|${wpAt?.join(",") ?? ""}|${you ? "you" : pts.length > 0}`;

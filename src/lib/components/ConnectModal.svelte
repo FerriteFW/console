@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { modal } from "../modal";
   // The welcome on every visit (as NeonPlug's start-up): Console's first question is which way to reach the radio.
   // Open while nothing is connected and the visitor hasn't closed it; it closes itself once a radio answers. The
   // bar at the top still connects and disconnects as before.
@@ -88,7 +89,7 @@
 <svelte:window onkeydown={keydown} />
 
 <div class="overlay">
-  <div class="panel" role="dialog" aria-modal="true" aria-labelledby="connect-title">
+  <div class="panel" role="dialog" aria-modal="true" aria-labelledby="connect-title" use:modal>
     <div class="head">
       <Wordmark size={40} />
       <p class="sub">The companion app for Ferrite radios</p>

@@ -18,7 +18,9 @@ export type LLayer = {
   addTo(m: LMap | LGroup): LLayer;
   remove(): void;
   bindTooltip(t: string, o?: object): LLayer;
-  bindPopup(h: string): LLayer;
+  bindPopup(h: string | (() => string)): LLayer;
+  isPopupOpen(): boolean;
+  getPopup(): { update(): void } | undefined;
   openPopup(): LLayer;
   on(e: string, f: (e: LEvent) => void): LLayer;
   getElement?(): HTMLElement | undefined;

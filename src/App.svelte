@@ -3,6 +3,7 @@
   import { rm08panel } from "./lib/rm08panel.svelte";
   import { rm08install } from "./lib/rm08install.svelte";
   import { rm08wizard } from "./lib/rm08wizard.svelte";
+  import CloseGuard from "./lib/components/CloseGuard.svelte";
   import Rm08Wizard from "./lib/components/Rm08Wizard.svelte";
   import Rm08Touch from "./lib/components/Rm08Touch.svelte";
   import { rm08touch } from "./lib/rm08touch.svelte";
@@ -206,6 +207,7 @@
   });
 </script>
 
+<CloseGuard />
 {#if focus}
   <div class="focus-shell">
     <div class="brand focus-brand"><Wordmark /></div>

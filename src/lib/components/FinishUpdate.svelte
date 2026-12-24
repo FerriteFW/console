@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { modal } from "../modal";
   // Finish the update (UPD-16, LINK-62) as a focused modal: the radio's firmware stores a new layout and its data
   // waits in the old one (the radio shows D25). Confirm → back up → move → the radio restarts → done. The flow is
   // migrate.svelte.ts; it can't be closed while it runs.
@@ -34,7 +35,7 @@
 <svelte:window onkeydown={keydown} />
 
 <div class="overlay">
-  <div class="panel" role="dialog" aria-modal="true" aria-labelledby="fin-title">
+  <div class="panel" role="dialog" aria-modal="true" aria-labelledby="fin-title" use:modal>
     <h2 id="fin-title">Finish the update</h2>
     <ol class="steps" aria-label="Steps">
       {#each ["Confirm", "Move", "Done"] as name, i (name)}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { modal } from "../modal";
   import { flavourName } from "../flavours";
   let iconsNote = $state("");
   // Install as a full-screen wizard (Alex, Oct 29): Connect → Back up → Install → Done, one step on screen. SSB has
@@ -170,7 +171,7 @@
 {/snippet}
 
 <div class="overlay">
-  <div class="panel" role="dialog" aria-modal="true" aria-labelledby="inst-title">
+  <div class="panel" role="dialog" aria-modal="true" aria-labelledby="inst-title" use:modal>
     <div class="top">
       <h2 id="inst-title">Install Ferrite</h2>
       {#if !I.running}<button class="btn quiet x" aria-label="Close" onclick={close}>✕</button>{/if}

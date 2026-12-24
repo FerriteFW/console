@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { modal } from "../modal";
   // The RM-08's install, update and way back as one wizard (rm08wizard.svelte.ts, its steps rm08steps.ts), in the
   // RT-950 Pro's wizard's look (InstallWizard.svelte): one step on screen with Next and Back, what to do now, and its
   // progress. The jobs and every gate are rm08install.svelte.ts's (BACKUP-16, UPD-34): nothing writes until the backup
@@ -145,7 +146,7 @@
 {/snippet}
 
 <div class="overlay">
-  <div class="panel" role="dialog" aria-modal="true" aria-labelledby="rm08-wiz-title" data-k="rm08-wizard" data-kind={kind} data-step={at}>
+  <div class="panel" role="dialog" aria-modal="true" aria-labelledby="rm08-wiz-title" use:modal data-k="rm08-wizard" data-kind={kind} data-step={at}>
     <div class="top">
       <h2 id="rm08-wiz-title">{TITLES[kind]}</h2>
       {#if !busy}<button class="btn quiet x" aria-label="Close the wizard" onclick={close}>✕</button>{/if}

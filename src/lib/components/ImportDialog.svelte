@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { modal } from "../modal";
   // A CHIRP CSV file read by the core, for review before it goes into the table. Three ways in: as new channels in a
   // new zone (the default when the file's numbers clash with the table's: a RepeaterBook or CHIRP export numbers from
   // 0 or 1), merged by number, or replacing every channel.
@@ -44,7 +45,7 @@
 
 {#if imp}
   <div class="overlay" role="presentation">
-    <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="imp-title">
+    <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="imp-title" use:modal={() => (channels.imported = null)}>
       <h2 id="imp-title">{imp.htc ? "Import HTCommander regions" : "Import CHIRP CSV"}</h2>
       <p><b>{imp.file}</b>: {imp.channels.length} channels{#if imp.skipped}, {imp.skipped} {imp.skipped === 1 ? "line" : "lines"} skipped{/if}.</p>
       {#if imp.notes.length}

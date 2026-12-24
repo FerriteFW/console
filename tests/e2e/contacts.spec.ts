@@ -43,3 +43,51 @@ test("read, add, rename, delete", async () => {
   await page.getByRole("row", { name: new RegExp(CALL) }).getByRole("button", { name: "Delete" }).click();
   await expect.poll(names, { timeout: long() }).not.toContain(CALL);
 });
+
+test("a deleted contact comes back with Undo (console#261)", async () => {
+  await page.getByLabel("Callsign").fill(CALL);
+  await page.getByLabel("Name", { exact: true }).fill("Undo me");
+  await page.getByRole("button", { name: "Add or rename" }).click();
+  await expect.poll(names, { timeout: long() }).toContain(`${CALL}=Undo me`);
+  const row = page.getByRole("row", { name: new RegExp(CALL) });
+  await row.getByRole("button", { name: "Delete" }).click();
+  await expect.poll(names, { timeout: long() }).not.toContain(CALL);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(names, { timeout: long() }).toContain(`${CALL}=Undo me`);
+  await row.getByRole("button", { name: "Delete" }).click();
+  await expect.poll(names, { timeout: long() }).not.toContain(CALL);
+});
+
+test("console#251: a refused write keeps its error and the opened contacts; too many never goes out", async () => {
+  test.skip(onRadio(), "the refusal is a stand-in");
+  await page.evaluate((c) => {
+    const f = (window as any).ferrite;
+    const link = f.radio.connectedLink;
+    (window as any).sent = 0;
+    link.writeContacts = async () => {
+      (window as any).sent++;
+      throw new Error("refused");
+    };
+    f.contacts.offer([{ call: c, name: "From a file" }], "test.ferrite");
+  }, CALL);
+  const write = page.getByRole("button", { name: "Write to radio" });
+  await write.click();
+  await expect(page.locator(".pg-banner")).toContainText("The radio refused it: refused", { timeout: long() });
+  await expect(page.locator(".pending")).toContainText("1 contact from test.ferrite, not written yet.");
+  // more than the radio keeps: counted with what is on it, said before anything is sent
+  await page.evaluate(() => {
+    (window as any).sent = 0;
+    const many = Array.from({ length: 1017 }, (_, i) => ({ call: `T${String(i).padStart(4, "0")}`, name: "" }));
+    (window as any).ferrite.contacts.offer(many, "big.ferrite");
+  });
+  await write.click();
+  await expect(page.locator(".pg-banner")).toContainText("1016 contacts at most");
+  await expect(page.locator(".pending")).toContainText("1017 contacts from big.ferrite");
+  expect(await page.evaluate(() => (window as any).sent)).toBe(0);
+  await page.evaluate(() => {
+    const f = (window as any).ferrite;
+    delete f.radio.connectedLink.writeContacts;
+    f.contacts.pending = null;
+    f.contacts.error = "";
+  });
+});

@@ -41,7 +41,7 @@ class Contacts {
     const p = this.pending;
     if (!p) return;
     await this.write(p.list.filter((c) => callOk(c.call)));
-    if (!this.error) this.pending = null;
+    if (!this.error) this.pending = null; // refused: they stay, to try again (console#251)
   }
 
   /** The radio's contacts as it holds them now (the page's list is left alone). */
@@ -70,16 +70,26 @@ class Contacts {
   async write(save: Contact[], del: string[] = []) {
     const link = radio.connectedLink;
     if (!link) return;
-    this.busy = "Writing contacts";
     this.error = "";
+    if (!this.loaded) await this.read(); // what is there counts towards the limit
+    if (this.error) return;
+    const gone = new Set(del);
+    const after = new Set([...this.list.map((c) => c.call).filter((c) => !gone.has(c)), ...save.map((c) => c.call)]).size;
+    if (save.length && after > MAX) {
+      this.error = `The radio keeps ${MAX} contacts at most, and this would make ${after}: ${after - MAX} too many. Nothing was written.`;
+      return;
+    }
+    this.busy = "Writing contacts";
+    let refused = "";
     try {
       await link.writeContacts([...save.map((c) => record(c)), ...del.map((call) => record({ call, name: "" }, true))]);
     } catch (e) {
-      this.error = `The radio refused it: ${(e as Error).message}`;
+      refused = `The radio refused it: ${(e as Error).message}`;
     } finally {
       this.busy = "";
     }
     await this.read();
+    if (refused) this.error = refused; // the read back mustn't clear it (console#251)
   }
 
   forget() {

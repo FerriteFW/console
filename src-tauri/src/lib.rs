@@ -509,6 +509,45 @@ fn webview_ok() -> bool {
     false
 }
 
+/// The page is writing a radio's flash (console#256): closing the window or quitting asks it first.
+static FLASHING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[tauri::command]
+fn close_guard(on: bool) {
+    FLASHING.store(on, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// "Close anyway".
+#[tauri::command]
+fn close_now(app: tauri::AppHandle) {
+    app.exit(0);
+}
+
+/// True when closing must wait for the page's answer (it shows the question).
+fn hold_close(app: &tauri::AppHandle) -> bool {
+    use tauri::Emitter;
+    FLASHING.load(std::sync::atomic::Ordering::SeqCst) && app.emit("close-asked", ()).is_ok()
+}
+
+/// macOS: Tauri's own Quit item ends the app with no event to stop it, so Cmd+Q gets an item that asks.
+#[cfg(target_os = "macos")]
+fn quit_item(app: &tauri::AppHandle) -> tauri::Result<()> {
+    use tauri::menu::{Menu, MenuItem};
+    let menu = Menu::default(app)?;
+    if let Some(first) = menu.items()?.first().and_then(|i| i.as_submenu().cloned()) {
+        let n = first.items()?.len();
+        first.remove_at(n - 1)?;
+        first.append(&MenuItem::with_id(app, "quit", "Quit Ferrite Console", true, Some("Cmd+Q"))?)?;
+    }
+    app.set_menu(menu)?;
+    app.on_menu_event(|app, e| {
+        if e.id() == "quit" && !hold_close(app) {
+            app.exit(0);
+        }
+    });
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     if cfg!(windows) && !webview_ok() {
@@ -524,6 +563,8 @@ pub fn run() {
         .setup(|app| {
             use tauri::Manager;
             debug::header();
+            #[cfg(target_os = "macos")]
+            quit_item(app.handle())?;
             if let Some(w) = app.get_webview_window("main") {
                 if debug::on() {
                     w.open_devtools();
@@ -537,7 +578,17 @@ pub fn run() {
             }
             Ok(())
         })
+        .on_window_event(|w, e| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = e {
+                use tauri::Manager;
+                if hold_close(w.app_handle()) {
+                    api.prevent_close();
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
+            close_guard,
+            close_now,
             locate::here,
             serial_ports,
             hid_devices,

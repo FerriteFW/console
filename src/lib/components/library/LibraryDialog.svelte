@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { modal } from "../../modal";
   // "Add channels": the channel library beside CHIRP import. Fixed sets; Near me: licensed sites, airports and
   // repeaters near a place (ported from NeonPlug), on the map or as a list (NearbyTab). Near me's kinds sit under it
   // in the sidebar, always in view: each a switch (any of them, at least one: nearby.svelte.ts), with how many are
@@ -72,7 +73,7 @@
 
 {#if library.open}
   <div class="overlay" role="presentation" onclick={(e) => e.target === e.currentTarget && close()}>
-    <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="lib-title">
+    <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="lib-title" use:modal>
       <header>
         {#if tuneMode}
           <h2 id="lib-title">Tune from map</h2>
