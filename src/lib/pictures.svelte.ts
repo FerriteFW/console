@@ -108,8 +108,8 @@ class Pictures {
       this.error = `A second picture to send needs Ferrite ${TWO_SEND_FROM} or newer.`;
       return;
     }
-    if (radio.kind !== "cable") {
-      this.error = "Pictures are written over the cable only: connect the radio by its cable.";
+    if (!radio.wired) {
+      this.error = "Pictures are written over a cable only, not Bluetooth: connect the radio by its cable.";
       return;
     }
     const h = sendHeader(file);

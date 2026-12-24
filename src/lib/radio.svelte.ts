@@ -179,6 +179,11 @@ class Radio {
     return this.phase !== "idle" && (this.kind === "cable" || this.kind === "bluetooth");
   }
 
+  /** Connected by a wire the radio takes raw writes from (LINK-60): the cable, or the RM-08's USB. */
+  get wired(): boolean {
+    return this.kind === "cable" || this.kind === "usb";
+  }
+
   get shownModel(): RadioModel | null {
     return this.model ?? (this.usbFound || (this.usbRestarting && this.retrying) ? modelById(RM08) : null);
   }
