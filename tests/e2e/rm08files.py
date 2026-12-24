@@ -70,7 +70,15 @@ data, _ = test_ffw.make2(sign=False, edit=lambda m: m.__setitem__("version", fer
 put("update.ffw", data)
 put("reader.binX", binx_of(image(0x2000, b"help\r\nfdump <addr> <len> [baud]\r\nfdumpz <addr> <len> [baud]\r\n")))
 put("restorer.binX", binx_of(image(0x2000, b"Ferrite restorer: BACK13 UFERRITE")))
-put("stock.binX", binx_of(image(0x40000, fakerm08.STOCK_MARK + b" V0.14", pattern=0x11)))
+stock = bytearray(image(0x40000, fakerm08.STOCK_MARK + b" V0.14", pattern=0x11))
+# The SSB patch can't be in the tests' files (Ferrite never ships it): FERRITE_SSB_FROM names the owner's own stock
+# .BTF, flat image or MCU dump, and the stand-in then carries that file's patch where Radtel's RM-08 app has it.
+ssb_from = os.environ.get("FERRITE_SSB_FROM")
+if ssb_from:
+    import ssbpatch  # noqa: E402
+    patch = ssbpatch.extract(ssb_from)
+    stock[0x2BCCC - 0x4000:0x2BCCC - 0x4000 + len(patch)] = patch
+put("stock.binX", binx_of(bytes(stock)))
 put("icons.bin", bytes((i * 13) & 0xFF for i in range(0x4000)))
 
 chip = bytearray(b"\xff" * (4 << 20))
@@ -93,6 +101,8 @@ ferrite_chip = bytearray(chip)
 ferrite_chip[0:20] = h
 ferrite_chip[0x10000:0x11000] = b"\x5a" * 0x1000
 put("chip-ferrite.bin", bytes(ferrite_chip))
+put("chip-ssb.bin", bytes(chip))  # Add SSB on a radio already on Ferrite, from two kinds of file
+put("chip-ssb2.bin", bytes(chip))
 put("chip-stall.bin", bytes(chip))  # the cancelled wait's test: a stock radio of its own
 put("chip-stamp.bin", bytes(chip))  # the stamp's late restart: a radio of its own
 put("chip-linger.bin", bytes(chip))  # Back to stock with the restorer's device lingering after FINISH
@@ -101,7 +111,8 @@ put("chip-keysoff.bin", bytes(chip))  # Install from stock: stock's switched-off
 put("chip-keyscancel.bin", bytes(chip))  # the same, the wait cancelled
 
 for name, c, rchip in (("state.json", "chip.bin", "scrambled"), ("state-ferrite.json", "chip-ferrite.bin", "as_is"),
-                        ("state-stall.json", "chip-stall.bin", "scrambled"), ("state-stamp.json", "chip-stamp.bin", "scrambled"),
+                        ("state-ssb.json", "chip-ssb.bin", "scrambled"),
+                        ("state-ssb2.json", "chip-ssb2.bin", "scrambled"), ("state-stall.json", "chip-stall.bin", "scrambled"), ("state-stamp.json", "chip-stamp.bin", "scrambled"),
                         ("state-linger.json", "chip-linger.bin", "scrambled"), ("state-resume.json", "chip-resume.bin", "scrambled"),
                         ("state-keysoff.json", "chip-keysoff.bin", "scrambled"), ("state-keyscancel.json", "chip-keyscancel.bin", "scrambled")):
     with open(os.path.join(out, name), "w") as f:

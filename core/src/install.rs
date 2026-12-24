@@ -789,6 +789,14 @@ pub fn ssb_extract(data: &[u8], is_btf: bool) -> Option<Vec<u8>> {
     (n >= MIN_RECORDS).then(|| img[off..off + n * REC].to_vec())
 }
 
+/// The patch in any of the owner's own files Console takes it from (INST-10.2, INST-10.3): a stock `.BTF`, the RM-08's
+/// stock `.binX`, or a flat image such as an RM-08 backup's MCU dump, told apart by what holds a patch.
+pub fn ssb_in_file(data: &[u8]) -> Option<Vec<u8>> {
+    ssb_extract(data, true)
+        .or_else(|| ssb_extract(&crate::binx::decode(data).ok()?, false))
+        .or_else(|| ssb_extract(data, false))
+}
+
 pub fn ssb_describe(patch: &[u8]) -> SsbFound {
     let sha = sha256(patch);
     SsbFound {
@@ -1396,6 +1404,23 @@ mod tests {
         (img, patch)
     }
 
+    /// INST-10.2, INST-10.3: the RM-08's stock is a `.binX` and its backup holds the MCU's flash as it is: the patch is
+    /// found in both, at any alignment, and still in a `.BTF`.
+    #[test]
+    fn ssb_in_the_rm08s_files() {
+        let (img, patch) = synthetic_stock();
+        assert_eq!(ssb_in_file(&pack(&img)).as_ref(), Some(&patch), ".BTF");
+        let mut rm08 = crate::binx::test_image(300_000);
+        rm08[0x27CFC..0x27CFC + patch.len()].copy_from_slice(&patch);
+        let file = crate::binx::pack(&rm08).unwrap();
+        assert_eq!(ssb_extract(&file, true), None, "the .BTF reading alone finds nothing");
+        assert_eq!(ssb_in_file(&file).as_ref(), Some(&patch), ".binX");
+        let mut mcu = vec![0xFF; 960 << 10];
+        mcu[0x4000..0x4000 + rm08.len()].copy_from_slice(&rm08);
+        assert_eq!(ssb_in_file(&mcu).as_ref(), Some(&patch), "a backup's mcu.bin");
+        assert_eq!(ssb_in_file(&[]), None);
+    }
+
     /// INST-10, INST-11: the patch found as ssbpatch.py finds it (the fixture's hashes are ssbpatch.py's own output
     /// for tests/fixtures/ssb-synthetic.bin), and bundled at the next 1 KB boundary with its header.
     #[test]
@@ -1423,6 +1448,7 @@ mod tests {
         assert_eq!(addr, Some(APP_BASE + at as u32));
         assert_eq!(unpack(u.data()).unwrap().0[..bundled.len()], bundled[..]);
         assert!(ssb_extract(&pack(&image(50_000, b"x")), true).is_none(), "no patch in it");
+        assert!(ssb_in_file(&pack(&image(50_000, b"x"))).is_none(), "nor by any other reading of the file");
     }
 
     /// ferrite#523: the image with the SSB patch bundled must still end below stock's marker sector (948 KB).

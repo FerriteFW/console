@@ -1079,10 +1079,10 @@ pub fn reader_line(kind: &str, line: &str) -> String {
     }
 }
 
-/// The SSB patch in a stock `.BTF` (INST-10), or nothing.
+/// The SSB patch in a stock `.BTF` (INST-10), the RM-08's stock `.binX` or its backup's MCU dump, or nothing.
 #[wasm_bindgen]
-pub fn ssb_extract(btf: &[u8]) -> Option<Vec<u8>> {
-    install::ssb_extract(btf, true)
+pub fn ssb_extract(file: &[u8]) -> Option<Vec<u8>> {
+    install::ssb_in_file(file)
 }
 
 /// `{len, records, sha256, known}`.

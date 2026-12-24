@@ -259,6 +259,7 @@
           <p class="big">Done</p>
           <p>Ferrite runs with its SPI parts; Console connects to it.</p>
         </div>
+        {#if R.ssb}<p class={R.ssb.ok ? "good" : "warn"} data-k="rm08-ssb">{R.ssb.line}</p>{/if}
         <ul class="notes">
           <li>Keep your backup file safe: it's the way back (Firmware › Back to stock).</li>
           <li>The user guide covers every screen and key: <a href="https://manual.ferritefw.dev" target="_blank" rel="noopener">manual.ferritefw.dev ↗</a></li>

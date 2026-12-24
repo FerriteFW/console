@@ -43,6 +43,7 @@ import {
   type RestoreSummary,
 } from "./core";
 import { writeParts } from "./parts";
+import { ssbFromBackup } from "./ssbsend";
 import { devOpts } from "./devopts.svelte";
 import { Link, TimeoutError } from "./link";
 import { radio } from "./radio.svelte";
@@ -374,6 +375,8 @@ class Rm08Install {
   downloaded = $state(false);
   // ---- a job ----
   running = $state<Job>("");
+  /** INST-10.3: how the install's SSB went (null: no install yet this time). */
+  ssb = $state<{ ok: boolean; line: string } | null>(null);
   step = $state<Record<Exclude<Job, "">, "idle" | "done" | "failed">>({ backup: "idle", install: "idle", update: "idle", restore: "idle" });
   message = $state("");
   done = $state(0);
@@ -1293,6 +1296,7 @@ class Rm08Install {
 
   install() {
     return this.run("install", async () => {
+      this.ssb = null;
       // A stop after Ferrite went in (the power key not pressed in time, the parts interrupted): its parts now,
       // no second flash.
       if (this.ferriteIn) {
@@ -1377,7 +1381,7 @@ class Rm08Install {
           { atStamp: "return" },
         );
         this.lines.push(`SPI parts written and read back: ${this.ffwSummary?.parts.map((p) => p.file.replace(/^spi\//, "")).join(", ")}; the layout stamped.`);
-      }
+      } else if (this.running === "install") await this.addSsb(link);
     } finally {
       link.close();
     }
@@ -1402,12 +1406,21 @@ class Rm08Install {
         30_000,
         "Ferrite stopped answering after its restart: open Finish the update.",
       );
+      if (this.running === "install") await this.addSsb(l2);
     } finally {
       l2.close();
     }
     const p2 = t2.reports();
     await p2.close().catch(() => {});
     await this.handBack(p2);
+  }
+
+  /** INST-10.3: the SSB patch from the backup's MCU dump, once Ferrite runs on its layout (it takes none before). */
+  private async addSsb(link: Link) {
+    this.message = "Adding SSB…";
+    this.ssb = await ssbFromBackup(link, this.backup?.mcu ?? null, (d, n) => ([this.done, this.total] = [d, n]));
+    this.lines.push(this.ssb.line);
+    debugLog(`rm08 install: ${this.ssb.line}`);
   }
 
   /** HELLO, asked again while Ferrite is still starting (its first start after new parts takes longer), up to 20 s. */
