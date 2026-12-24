@@ -1,3 +1,5 @@
+import { createZip } from "../../src/lib/zip";
+import { createHash } from "node:crypto";
 // The RM-08 from stock to Ferrite and back over its USB (BACKUP-16, UPD-31 – UPD-36), against the fake RM-08
 // (tools/fakerm08.py behind the bridge, its console pipe to the RM-08's simulator): the whole-chip backup through the
 // reader image (the MCU's flash read twice, the SPI flash by fdumpz and the radio's flashcrc), the install from an
@@ -565,3 +567,22 @@ for (const [from, state] of [["rm08py.fbin", "state-ssb.json"], ["stock.binX", "
     await expect(card.locator('[data-k="ssb-held"]')).toContainText("This radio has SSB");
     await shots(page, info, `rm08-ssb-added-${from}`);
   });
+
+test("back to stock names the stock version the backup is from (BACKUP-17)", async ({ page }) => {
+  await open(page, "state-ver.json", "stock", "restore");
+  await page.getByRole("region", { name: "RM-08 back to stock" }).getByRole("button", { name: /Back to stock…$/ }).click();
+  const w = wiz(page);
+  await expect(w.locator('[data-k="rm08-stock-version"]')).toHaveCount(0);
+  const [spi, mcu] = [Buffer.alloc(4 << 20, 0xff), Buffer.alloc(960 * 1024, 0xff)];
+  mcu.write("Ver1.00\0Ver0.15\0", 0x6da30, "latin1"); // where stock V0.15 has it
+  const part = (name: string, b: Buffer) => ({ file: name, bytes: b.length, sha256: createHash("sha256").update(b).digest("hex") });
+  const manifest = { format: "ferrite-backup", version: 1, radio: "rm08", radio_id: "R28JM", saved: "", console: "0.9.18", chip: "", spi: part("spi.bin", spi), mcu: part("mcu.bin", mcu), marker: null, icons: null };
+  const zip = await createZip([
+    { name: "manifest.json", data: new TextEncoder().encode(JSON.stringify(manifest)) },
+    { name: "spi.bin", data: spi },
+    { name: "mcu.bin", data: mcu },
+  ]);
+  await w.getByLabel("RM-08 backup file").setInputFiles({ name: "rm08-backup-X.fbin", mimeType: "application/zip", buffer: Buffer.from(await zip.arrayBuffer()) });
+  await expect(w.locator('[data-k="rm08-stock-want"]')).toHaveText("Choose V0.15: the version your backup is from");
+  await expect(w.locator('[data-k="rm08-stock-version"]')).toContainText("on stock V0.15");
+});
