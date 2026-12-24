@@ -713,6 +713,11 @@ export const recoverBackup = (b: Uint8Array, saved: string, radio: Record<string
 /** The Rust reader speaks fdumpz (BACKUP-9.6); hwtest's reader doesn't. */
 export const readerHasFdumpz = (btf: Uint8Array): boolean => wasm.reader_has_fdumpz(btf);
 export const imageCheck = (kind: "reader" | "restorer" | "stock", btf: Uint8Array): ImageCheck => JSON.parse(wasm.image_check(kind, btf));
+/** BACKUP-17: the stock version a stock file, an RM-08 backup's MCU dump or an SSB patch address belongs to. */
+export type StockFile = { version: string | null; ssb: number };
+export const stockFile = (file: Uint8Array): StockFile => JSON.parse(wasm.stock_file(file));
+export const stockVersionIn = (mcu: Uint8Array): string | null => wasm.stock_version_in(mcu) ?? null;
+export const stockVersionAt = (addr: number): string | null => wasm.stock_version_at(addr) ?? null;
 export const readerLine = <T>(kind: "flash" | "sys" | "flashcrc", line: string): T | null => JSON.parse(wasm.reader_line(kind, line));
 /** The SSB patch in a stock `.BTF` or `.binX`, or an MCU dump. */
 export const ssbExtract = (file: Uint8Array): Uint8Array | undefined => wasm.ssb_extract(file);

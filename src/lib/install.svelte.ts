@@ -47,6 +47,9 @@ import {
   restoreStart,
   sha256Hex,
   ssbDescribe,
+  stockFile,
+  stockVersionAt,
+  type StockFile,
   stateParse,
   ssbFromRadio,
   ssbOnRadio,
@@ -415,6 +418,9 @@ class Install {
   // 3. SSB
   stock = $state<Picked | null>(null);
   stockCheck = $state<ImageCheck | null>(null);
+  /** BACKUP-17: the picked stock file's version, and where the picked backup says its stock kept the SSB patch. */
+  stockFile = $state<StockFile | null>(null);
+  restoreStockAt = $state(0);
   /** INST-10.1: the SSB patch the backup found in the radio's own stock image, bundled by Install; null: Install goes
    *  without it (decision 457: the wizard asks for no file; Firmware › Add SSB adds it later, INST-10.2). */
   ssb = $state<SsbFound | null>(null);
@@ -732,12 +738,14 @@ class Install {
         } catch (e) {
           this.restoreBackup = null;
           this.restoreBackupCheck = null;
+          this.restoreStockAt = 0;
           this.restoreFileError = `${p.name}: ${(e as Error).message}.`;
           return;
         }
         p.bytes = fromFbin.spi;
       }
       this.restoreFileError = "";
+      this.restoreStockAt = Number(fromFbin?.manifest.ssb?.addr ?? 0) || 0;
       this.restoreBackup = p;
       this.restoreBackupCheck = backupCheck(p.bytes);
       this.restoreBackupUid = ids.get(this.restoreBackupCheck.sha256) ?? nameUid(p.name);
@@ -762,6 +770,17 @@ class Install {
   private pickStock(p: Picked) {
     this.stock = p;
     this.stockCheck = imageCheck("stock", p.bytes);
+    this.stockFile = this.stockCheck.problems.length ? null : stockFile(p.bytes);
+  }
+
+  /** BACKUP-17: the stock version the picked backup is from ("" when it doesn't say). */
+  get restoreStockVersion(): string {
+    return (this.restoreStockAt && stockVersionAt(this.restoreStockAt)) || "";
+  }
+
+  /** BACKUP-17: whether the picked stock file is the backup's own version; null while either is unknown. */
+  get restoreStockSame(): boolean | null {
+    return this.restoreStockAt && this.stockFile?.ssb ? this.stockFile.ssb === this.restoreStockAt : null;
   }
 
   async setKeepStock(on: boolean) {
@@ -773,6 +792,7 @@ class Install {
   clearStock() {
     this.stock = null;
     this.stockCheck = null;
+    this.stockFile = null;
     void keep.drop();
     this.keepStock = false;
   }
