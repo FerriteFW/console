@@ -124,7 +124,7 @@ pub fn parse(rec: &[u8]) -> Option<RadioState> {
         battery_mv: u16_at(r, 4),
         gps: ["off", "searching", "fix"].get(r[6] as usize).copied().unwrap_or("off"),
         sats: r[7],
-        pos: (lat != m::NO_POS).then(|| [lat as f64 / 1e7, lon as f64 / 1e7]),
+        pos: (lat != m::NO_POS).then_some([lat as f64 / 1e7, lon as f64 / 1e7]),
         slots,
     })
 }

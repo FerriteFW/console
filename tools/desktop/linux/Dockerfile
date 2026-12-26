@@ -17,7 +17,7 @@ RUN curl -fsSL https://nodejs.org/dist/v$NODE/node-v$NODE-linux-x64.tar.xz | tar
 
 # Rust at Console's pinned version (rust-toolchain.toml), with the browser target.
 ENV RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo PATH=/usr/local/cargo/bin:$PATH
-ARG RUST=1.99
+ARG RUST=1.101
 RUN curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain $RUST \
       --component clippy --component rustfmt --target wasm32-unknown-unknown
 
