@@ -64,6 +64,7 @@ test("UPD-25.2: release-files takes the Ferrite part of the notes: no title, Con
   const md = "# Ferrite 0.9.7\n\nLede.\n\n## New\n\n- A thing.\n\n## Ferrite Console 0.9.7\n\n- Console thing.\n\n## Install\n\nUse Console.\n\nBuilt with the help of AI.\n";
   assert.equal(ferritePart(md), "Lede.\n\n## New\n\n- A thing.");
   assert.equal(ferritePart("Lede.\n\n## Known issues\n\n- One.\n\nBuilt with the help of AI.\n"), "Lede.\n\n## Known issues\n\n- One.");
+  assert.equal(ferritePart("- A map.\n\n  ![The map](https://ferritefw.dev/img/notes/m.png)"), "- A map.\n\n  [Picture: The map](https://ferritefw.dev/img/notes/m.png)"); // Update shows no images
 });
 
 test("UPD-25.2: release-files reads the last releases' notes up to the one released, newest first", () => {
