@@ -25,6 +25,8 @@ export function ferritePart(md) {
   return out
     .join("\n")
     .replace(/\n\s*Built with the help of AI\.\s*$/, "")
+    // a picture as a link to it: Update shows no images, and older Consoles would leave its "!"
+    .replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, "[Picture: $1]($2)")
     .trim();
 }
 
