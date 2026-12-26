@@ -11,7 +11,8 @@
 //!   out of an export or one whose priority CHIRP's one Skip column can't carry is a note on the export.
 //! - Tone, rToneFreq, cToneFreq, DtcsCode, DtcsPolarity, RxDtcsCode and CrossMode map to the RX and TX tone words
 //!   both ways; `TSQL-R` and `DTCS-R` (reverse squelch) have no Ferrite equivalent and import without tones.
-//! - Skip `S` is skip, `P` priority (skip and priority both: `S`, with a note). Power is High, Mid or Low (a watt figure: 4 W and up High, 1.5 W up Mid).
+//! - Skip `S` is skip, `P` priority (skip and priority both: `S`, with a note). Power goes out in watts ([`watts_of`]): CHIRP refuses a
+//!   name there and drops the row (console#277). High, Mid or Low, and any watt figure, are read (4 W and up High, 1.5 W up Mid).
 //! - Comment carries the zone's name: exported, and on import a Comment that names a zone puts the channel in it
 //!   (the zone of that exact name, else one differing only in case).
 //! - A name's leading spaces are kept (quoted on export; CHIRP's reader keeps them too), trailing ones dropped.
@@ -205,7 +206,7 @@ pub fn export_report(channels: &[ChanView], zones: &[ZoneView]) -> Export {
             v.mode.clone(),
             format!("{}.{:02}", step / 100, step % 100),
             skip.into(),
-            v.power.clone(),
+            watts_of(&v.power).into(),
             zone.into(),
             String::new(),
             String::new(),
@@ -304,6 +305,16 @@ fn dcs_field(col: &str, text: &str, pol: char, bad: &mut Vec<String>) -> Option<
 fn dcs_of(code: &str, pol: char) -> Option<u16> {
     let c = u16::from_str_radix(code.trim(), 8).ok().filter(|&c| c <= 0o777)?;
     Some(DCS_FLAG | if pol == 'R' || pol == 'I' { DCS_INV } else { 0 } | c)
+}
+
+/// A power level as CHIRP writes one, in watts (console#277): it takes a figure with an optional W, never a name.
+/// Nominal figures; [`power_of`] reads each back as its own level.
+fn watts_of(level: &str) -> &'static str {
+    match level {
+        "High" => "10W",
+        "Mid" => "2.5W",
+        _ => "1.0W",
+    }
 }
 
 fn power_of(s: &str) -> &'static str {
@@ -850,6 +861,22 @@ mod tests {
         let again = import(&csv, &z).unwrap();
         assert!(again.notes.is_empty(), "{:?}", again.notes);
         assert_eq!(again.channels, first);
+    }
+
+    /// console#277: the Power column is a figure CHIRP reads (digits and dots, then W) at every level, and comes back
+    /// as the level it was.
+    #[test]
+    fn power_goes_out_in_watts() {
+        let col = COLUMNS.iter().position(|c| *c == "Power").unwrap();
+        for level in crate::channels::POWERS {
+            let mut v = ChanView::new(1, 14_652_000);
+            v.power = level.into();
+            let csv = export(&[v], &[]);
+            let cell = parse_csv(&csv)[1][col].clone();
+            let figure = cell.strip_suffix('W').unwrap_or_else(|| panic!("{level} went out as {cell:?}"));
+            assert!(figure.parse::<f32>().is_ok_and(|w| w > 0.0), "{level} went out as {cell:?}");
+            assert_eq!(import(&csv, &[]).unwrap().channels[0].power, level);
+        }
     }
 
     /// NAM (narrow AM, ferrite decision 447) is CHIRP's NAM both ways, stored as 7 with the narrow filter; the stock
