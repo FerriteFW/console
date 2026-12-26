@@ -12,7 +12,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Rust at Console's pinned version (rust-toolchain.toml), with the browser and Windows targets.
 ENV RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo PATH=/usr/local/cargo/bin:$PATH
-ARG RUST=1.99
+ARG RUST=1.101
 RUN curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain $RUST \
       --component clippy --component rustfmt \
       --target wasm32-unknown-unknown --target x86_64-pc-windows-msvc
