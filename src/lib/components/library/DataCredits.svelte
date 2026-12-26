@@ -2,20 +2,15 @@
   // Near me's data line, under the map and the list: one short credit line for the kinds shown, and a Data button
   // that opens the full footers (DataFooter: each source's date, the update the server offers, Save for offline, its
   // attribution) in a popover, so they don't take the screen. The button shows a dot while an update is offered or a
-  // save failed. The short line keeps the Open Government Licence's statement in view, as the licence asks.
+  // save failed. The short line keeps the Open Government Licence's statement and the ACMA's attribution in view, as their
+  // licences ask.
   import DataFooter from "./DataFooter.svelte";
   import type { Sites } from "../../sites.svelte";
+  import { SOURCE_CREDITS } from "../../sitedata";
 
   let { shown }: { shown: { data: Sites; here: Set<string> }[] } = $props();
 
-  /** Each source's credit, short. */
-  const CREDIT: Record<string, string> = {
-    repeaters: "HearHam",
-    tafl: "ISED (Open Government Licence – Canada)",
-    fcc: "FCC",
-    airports: "OurAirports",
-  };
-  const credits = $derived(shown.flatMap(({ data }) => data.listed.map((s) => CREDIT[s.source] ?? s.title)));
+  const credits = $derived(shown.flatMap(({ data }) => data.listed.map((s) => SOURCE_CREDITS[s.source] ?? s.title)));
   const attention = $derived(shown.some(({ data }) => Object.keys(data.newer).length > 0 || !!data.saveError));
 
   let open = $state(false);
@@ -30,7 +25,7 @@
 
 {#if credits.length}
   <div class="credits" bind:this={el}>
-    <span class="line">Data: {credits.join(" · ")}</span>
+    <span class="line" title="Data: {credits.join(' · ')}">Data: {credits.join(" · ")}</span>
     <button class="btn quiet sm" class:dot={attention} aria-expanded={open} aria-haspopup="dialog" onclick={() => (open = !open)} title="Each source's date, updates, offline copies and full credits">
       Data{#if attention}<i aria-label="update available"></i>{/if}
     </button>

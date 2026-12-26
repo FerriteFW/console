@@ -1,11 +1,11 @@
 <script lang="ts">
-  // Licensed sites near a place, as a list: Canada (ISED's TAFL) and the US (the FCC's ULS), tiled from
-  // data.ferritefw.dev (sites.svelte.ts). By category (switched on or off under "Business & public" in the dialog's sidebar; public safety first),
+  // Licensed sites near a place, as a list: Canada (ISED's TAFL), the US (the FCC's ULS) and Australia (the ACMA's
+  // RRL), tiled from data.ferritefw.dev (sites.svelte.ts). By category (switched on or off under "Business & public" in the dialog's sidebar; public safety first),
   // then by organization (the licensees' names grouped: nearest first), one entry per organization and frequency
   // (its nearest site; how many sites share it). A group's box takes the whole organization. RX only by default:
   // these are other people's licensed channels. Each row's mode comes from the data (NFM or FM; digital only never
   // shows; unknown takes the "unknown mode" choice). The rows, the picks are nearby.svelte.ts's, shared with the map
-  // and the Airports list; Add and the data footers are Near me's (NearbyTab). Canada and the US switched off there
+  // and the Airports list; Add and the data footers are Near me's (NearbyTab). Canada, the US or Australia switched off there
   // leave the list too.
   import { library } from "../../library.svelte";
   import { sites, sourceName } from "../../sites.svelte";
@@ -63,7 +63,7 @@
     {#if sites.top}
       Licensed VHF and UHF sites: {sites.listed.map((s) => `${sourceName(s.source, s.title)} ${s.rows.toLocaleString()}`).join(", ")}. Give a place to list the ones near it.
     {:else if sites.topError}
-      Licensed VHF and UHF sites in Canada and the US. Give a place to list the ones near it. (The data isn't reachable right now: {sites.topError}.)
+      Licensed VHF and UHF sites in Canada, the US and Australia. Give a place to list the ones near it. (The data isn't reachable right now: {sites.topError}.)
     {:else}
       Loading the licensed sites' index…
     {/if}
