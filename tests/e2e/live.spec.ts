@@ -173,9 +173,13 @@ test("live panel: slot C held by the pager says Pager", async ({ page }) => {
     await cmd("set 0 4 2 2 On"); // Pager mode: slot C decodes pages
     await expect.poll(() => state(page, (f) => f.radio.now?.c_held), { timeout: 15_000 }).toBe("Pager");
     await expect(c.locator(".sub")).toHaveText("Pager");
+    // Mute speaker (0 5 9 6, on to start) mutes the pager's slot too since 0.9.19 (APRS-2): off, the state is Pager's
+    await expect(c.locator(".st")).toHaveText("muted");
+    await cmd("set 0 5 9 6 Off");
     await expect(c.locator(".st")).toHaveText("Pager");
     await expect(c).not.toContainText("APRS");
   } finally {
+    await cmd("set 0 5 9 6 On").catch(() => {});
     await cmd("set 0 4 2 2 Off").catch(() => {});
   }
   await expect.poll(() => state(page, (f) => f.radio.now?.c_held), { timeout: 15_000 }).toBe("");
