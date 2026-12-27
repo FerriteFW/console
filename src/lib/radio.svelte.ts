@@ -35,6 +35,8 @@ const FAILS_SHOWN = 2;
 const RENEW_MS = 5000;
 /** Live View by events: no update this long (the radio sends one at least every 5 s) asks for the whole state. */
 const UI_SILENT_MS = 12_000;
+/** Live View: the radio's INFO asked again this often, for a callsign changed on the radio itself (console#281). */
+const INFO_MS = 10_000;
 /** The cable's readbacks failing in a row before the radio counts as gone (restarted: it speaks 115200 again). */
 const LOST_AFTER = 5;
 /** Reconnecting: a try this often (the first few quicker), for this long at most. */
@@ -798,7 +800,23 @@ class Radio {
     }
   }
 
+  /** INFO again while connected (console#281): the callsign, set by a settings write or on the radio itself, shows
+   * without a reconnect. Kept as it is when nothing changed, so what follows `info` doesn't run again. */
+  async refreshInfo(): Promise<void> {
+    const link = this.link;
+    if (!link || this.phase !== "connected") return;
+    this.infoAt = performance.now();
+    try {
+      const i = await link.info();
+      if (link === this.link && JSON.stringify(i) !== JSON.stringify(this.info)) this.info = i;
+    } catch {
+      /* the next turn asks again */
+    }
+  }
+  private infoAt = 0;
+
   private async poll(gen: number) {
+    this.infoAt = performance.now();
     while (gen === this.generation && this.phase === "connected") {
       if (this.liveNow && this.link && !this.busy && !this.byEventsSoon) {
         const t0 = performance.now();
@@ -822,7 +840,10 @@ class Radio {
           }
         }
       }
-      const gap = this.liveNow && !this.byEventsSoon ? POLL_GAP_MS[this.kind ?? "cable"] : 60_000;
+      // Live View shows the callsign: asked again now and then, for one changed on the radio
+      if (this.liveNow && !this.busy && !this.fails && performance.now() - this.infoAt >= INFO_MS) await this.refreshInfo();
+      if (gen !== this.generation) return;
+      const gap = this.liveNow && !this.byEventsSoon ? POLL_GAP_MS[this.kind ?? "cable"] : this.liveNow ? INFO_MS : 60_000;
       await new Promise<void>((r) => {
         this.wake = r;
         setTimeout(r, Math.max(gap, 20));
