@@ -344,6 +344,7 @@ class RadioSettings {
     } catch (e) {
       error ||= `the read back failed: ${(e as Error).message}`;
     }
+    await radio.refreshInfo(); // the callsign (console#281)
     this.write = { step: "done", plan, verified, error, kept };
   }
 
