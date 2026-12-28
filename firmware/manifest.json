@@ -1,16 +1,16 @@
 {
  "reader": {
-  "version": "ferrite-reader v0.9.18",
+  "version": "ferrite-reader v0.9.19",
   "file": "ferrite-reader.btf",
-  "sha256": "67fa4b33565cf2c03957599cc1c10201ac6d67220db00bc85383d86c17cbf97f",
-  "bytes": 39936,
-  "minisig": "untrusted comment: signature from minisign secret key\nRUQbhRdY9EcsW8wegdNiwLSNtP/gxvLGiZMx4u12mnlUTYUhuCawjEJ9HEgnp6T+W/pho3X0PvxuSbTjnNYNUYqVTXw3w0KxVwo=\ntrusted comment: Ferrite v0.9.18 176d405\neKbpPDSzyKCO44jUZKq10oAb5dW1PsXV1eJkGv5cIOEAw72ynvC7tOsxQO1NBfTBo9DcHHV8euCnBoBRPMkCAA==\n"
+  "sha256": "5df1f3b8ecd7f693c502e0bc9204f602fb0dc365c1b62324e2deb499bb4a10e2",
+  "bytes": 36864,
+  "minisig": "untrusted comment: signature from minisign secret key\nRUQbhRdY9EcsW4WMJhsoRcDK/aeNxlbvUSIcxSm8xBYKbYRTZWGQiJoS/3zjs0JQ1DUlqWneYUAM7tbpHWwKr0nJx2ku5MZBfQc=\ntrusted comment: Ferrite v0.9.19 6c46f54\nFW7LRoH/sxy06AQjONUMXCZu1SPnarFXkyZGVVFAmRN6fsVhraNevSH09/A90L1NdeDyfZ3S/Co/hDKo/6VLDw==\n"
  },
  "restorer": {
-  "version": "ferrite-restorer v0.9.18",
+  "version": "ferrite-restorer v0.9.19",
   "file": "ferrite-restorer.btf",
-  "sha256": "11f61f5213228f84fbc413d82c4d7843bac45c133e0655a5c38ed7bc485c257c",
-  "bytes": 32768,
-  "minisig": "untrusted comment: signature from minisign secret key\nRUQbhRdY9EcsW0xd7rD255yQKGd69ey/9c94bK0h7loagca3cmkLSIQP+xrzpiJMMrA6ChRXI8CU4kBXWggX5fSNSl6LechxcQA=\ntrusted comment: Ferrite v0.9.18 176d405\nYTSfj0tENkjn7tynRgPHhFyqb+Jd/KD7LUCUb7OmhncJt9wvEcUVCcAszb+ienuGoEpCY3mMIiXYMj7pntwOAA==\n"
+  "sha256": "0b648d6a230fe34193936f671dc198490f1d579dae649d41817f8f50b33752b3",
+  "bytes": 30720,
+  "minisig": "untrusted comment: signature from minisign secret key\nRUQbhRdY9EcsW2hUkj0qpZKDAR/mmOJMoYmtZyhlhBsh0erwZ0R6cPYNe+GaC+wq13QZf0XDreYnY6Jltgbtm0iU/TYi6n5pxgo=\ntrusted comment: Ferrite v0.9.19 6c46f54\nrGWXaWK513pgakm4QPmDMzL8fRJBdcdFIXszfyNEI2YLq27Z4zClgbTY0/S00l0Z4QFY3i31WRj6CWvs5nBqDA==\n"
  }
 }
