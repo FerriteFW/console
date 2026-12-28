@@ -133,23 +133,25 @@ export function fromRgb565(px: Uint8Array): Uint8ClampedArray<ArrayBuffer> {
   return out;
 }
 
+export type Rect = { sx: number; sy: number; sw: number; sh: number };
+
 /**
- * The part of a `w` x `h` picture that fills 320 x 256 (cover: scaled to fill, the overflow cut evenly from both
- * sides, never stretched): the source rectangle to draw.
+ * The part of a `w` x `h` picture that fills `W0` x `H0` (320 x 256 unless given; cover: scaled to fill, the overflow
+ * cut evenly from both sides, never stretched): the source rectangle to draw.
  */
-export function coverRect(w: number, h: number): { sx: number; sy: number; sw: number; sh: number } {
-  if (w * H > h * W) {
-    const sw = (h * W) / H;
+export function coverRect(w: number, h: number, W0 = W, H0 = H): Rect {
+  if (w * H0 > h * W0) {
+    const sw = (h * W0) / H0;
     return { sx: (w - sw) / 2, sy: 0, sw, sh: h };
   }
-  const sh = (w * H) / W;
+  const sh = (w * H0) / W0;
   return { sx: 0, sy: (h - sh) / 2, sw: w, sh };
 }
 
 /** One raw write: its `DATA_WRITE` payload, and what it is (for progress). */
 export type Op = { what: "erase" | "program"; addr: number; payload: Uint8Array };
 
-const erase = (addr: number): Op => {
+export const erase = (addr: number): Op => {
   const p = new Uint8Array(5);
   new DataView(p.buffer).setUint32(1, addr, true);
   return { what: "erase", addr, payload: p };
@@ -164,7 +166,7 @@ const program = (addr: number, bytes: Uint8Array): Op => {
 };
 
 /** PROGRAMs for `bytes` at `addr`, aligned chunks of 64 inside one page; chunks all 0xFF skipped (erased already). */
-function programs(addr: number, bytes: Uint8Array): Op[] {
+export function programs(addr: number, bytes: Uint8Array): Op[] {
   const out: Op[] = [];
   for (let o = 0; o < bytes.length; ) {
     const a = addr + o;
