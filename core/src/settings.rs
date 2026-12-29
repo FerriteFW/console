@@ -43,7 +43,7 @@ const MANY: usize = 64;
 /// What `set` is given to make it list a setting's values (or say why it can't).
 pub(crate) const NOT_A_VALUE: &str = "~~~";
 /// Ferrite's UI rule 13 (a feature one radio lacks): the menu keeps the number on every radio, greyed with the
-/// radio that has it ("RM-08 only": 0 7 3 5 Drive view on the RT-950 Pro; "RT-950 only": 0 7 7 1 Battery Save on
+/// radio that has it ("RM-08 only": 0 7 3 6 Drive view on the RT-950 Pro; "RT-950 only": 0 7 7 1 Battery Save on
 /// the RM-08). The terminal's `set` refuses it in those words, and its dump leaves it out; Console shows the row read
 /// only with the same words, so a number means the same thing everywhere.
 pub const OTHER_RADIO_ONLY: [&str; 2] = ["RT-950 only", "RM-08 only"];
@@ -721,10 +721,16 @@ impl Scratch {
 
     /// [`Self::load_for_menu`] for row `p`: 0 7 1 2 (the Colour theme's colour) is greyed on the radio's menu
     /// unless the theme is Colour (DISP-18.3), but Console sets it in any theme, so its row is turned as if Colour
-    /// were on (the theme itself is put back by the caller).
+    /// were on (the theme itself is put back by the caller). 0 7 3 4 (Picture time) the same way, as if Boot screen
+    /// were Picture (BOOT-20.3).
     pub(crate) fn load_for_row(&mut self, s: &Settings, p: &[u8]) {
         let colour = p == [7, 1, 2];
-        self.load_for_menu(&Settings { theme: if colour { ferrite_ui::theme::COLOR } else { s.theme }, ..*s });
+        let time = p == [7, 3, 4];
+        self.load_for_menu(&Settings {
+            theme: if colour { ferrite_ui::theme::COLOR } else { s.theme },
+            boot_card: if time { ferrite_app::settings::BOOT_PICTURE } else { s.boot_card },
+            ..*s
+        });
     }
 
     pub(crate) fn settings(&self) -> Settings {
@@ -778,7 +784,8 @@ impl Scratch {
                 if v == want {
                     // 0 7 1 2 was turned as if Colour were on (`load_for_row`): the theme as it was
                     let theme = if p == [7, 1, 2] { s.theme } else { self.settings().theme };
-                    return Some(Settings { chan_only: s.chan_only, theme, ..self.settings() });
+                    let boot_card = if p == [7, 3, 4] { s.boot_card } else { self.settings().boot_card };
+                    return Some(Settings { chan_only: s.chan_only, theme, boot_card, ..self.settings() });
                 }
                 self.knob(d);
                 let w = self.get(p, name).value;
@@ -1840,8 +1847,8 @@ mod tests {
         } else {
             assert_eq!(item(&v, "0 7 7 1").kind, Kind::Pick);
             // The RM-08's drive view is behind Ferrite's `drive-view` feature (rm08 d5632edc: the RT-950 Pro's image
-            // as upstream's), so the RT-950 Pro's menu has no 0 7 3 5 row at all.
-            assert!(!v.groups.iter().flat_map(|g| &g.items).any(|i| i.id == "0 7 3 5"));
+            // as upstream's), so the RT-950 Pro's menu has no 0 7 3 6 row at all.
+            assert!(!v.groups.iter().flat_map(|g| &g.items).any(|i| i.id == "0 7 3 6"));
         }
         // WATCH-17.3's middle dot and TONE-5's degree sign as the radio writes them (the terminal's answers can't).
         assert_eq!(item(&v, "0 5 9 7").choices, ["APRS first", "A\u{b7}B first"]);
@@ -1867,6 +1874,21 @@ mod tests {
         assert_eq!((s.theme, s.theme_color), (settings_of(&rec).theme, 7), "Sodium picked, the theme kept");
         let back = set(&new, "0 7 1 2", "Phosphor").unwrap();
         assert_eq!(settings_of(&back).theme_color, 0);
+    }
+
+    /// BOOT-20.2, BOOT-20.3: Boot screen's Picture and Picture time are offered and set whatever the boot screen is; the
+    /// time's row is turned as if it were Picture, and the boot screen stays as it was.
+    #[test]
+    fn the_boot_picture_settings() {
+        let rec = record_of(&Settings::DEFAULT);
+        let v = view(&rec);
+        assert_eq!(item(&v, "0 7 3 3").choices, ["Logo", "Owner card", "Picture"]);
+        let time = item(&v, "0 7 3 4");
+        assert_eq!((time.value.as_str(), &time.choices[..]), ("2.5 s", &["2.5 s", "5 s", "10 s"].map(String::from)[..]));
+        let new = set(&rec, "0 7 3 4", "10 s").unwrap();
+        assert_eq!((settings_of(&new).boot_card, settings_of(&new).picture_time), (0, 2), "the logo kept");
+        let new = set(&new, "0 7 3 3", "Picture").unwrap();
+        assert_eq!((settings_of(&new).boot_card, settings_of(&new).picture_time), (2, 2));
     }
 
     #[test]
@@ -2074,7 +2096,7 @@ mod tests {
         // (0 7 4 7) while Dim is off, and the two TX filters (0 8 8 6, 0 8 8 7) in a receive-only build.
         // UI rule 13: the other radio's setting, greyed on this one's menu (its number kept) and so not in its dump:
         // shown read only with the radio's words (0 7 7 1 Battery Save, the RT-950's, on the RM-08). The RM-08's
-        // drive view (0 7 3 5) is behind Ferrite's `drive-view` feature, so the RT-950 Pro's menu hasn't the row.
+        // drive view (0 7 3 6) is behind Ferrite's `drive-view` feature, so the RT-950 Pro's menu hasn't the row.
         let extra: Vec<&String> = console.keys().filter(|id| !radio_list.contains_key(*id)).collect();
         let mut want = vec![
             "0 4 5 2", "0 5 5 5", "0 6 9", "0 7 4 7", "0 8 6 1", "0 8 8 4", "0 8 8 6", "0 8 8 7", "0 9 3 1", "0 9 3 2", "0 9 3 3", "0 9 4", "reply.delay", "reply.text", "reply.to",
@@ -2084,7 +2106,7 @@ mod tests {
             assert_eq!((console["0 7 7 1"].kind, console["0 7 7 1"].note.as_str()), (Kind::Readonly, "RT-950 only"));
             want.push("0 7 7 1");
         } else {
-            assert!(!console.contains_key("0 7 3 5"), "the RT-950 Pro's menu has no drive view");
+            assert!(!console.contains_key("0 7 3 6"), "the RT-950 Pro's menu has no drive view");
         }
         want.sort();
         assert_eq!(extra, want, "rows Console shows that aren't in the radio's settings list");

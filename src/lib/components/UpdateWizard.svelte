@@ -10,6 +10,7 @@
   // keep the cable in) → Done. The flow itself is firmware.svelte.ts; the image is the bundled release unless a file
   // was chosen under Advanced. It can't be closed while the radio is in the middle of it.
   import { firmware } from "../firmware.svelte";
+  import { devOpts } from "../devopts.svelte";
   import { migrate } from "../migrate.svelte";
   import MigrateProgress from "./MigrateProgress.svelte";
   import { Eta, etaText } from "../eta";
@@ -103,6 +104,9 @@
             {/if}
           </ul>
           <label class="opt"><input type="checkbox" bind:checked={migrate.saveFile} /> If the data moves, save its backup to a file too (Console keeps a copy either way)</label>
+          {#if firmware.ffwSummary?.parts.length}
+            <label class="opt"><input type="checkbox" bind:checked={devOpts.reloadAll} data-k="reload-all" /> Reload all of Ferrite's own data (text, logo, symbols), not only what changed. Slower; your channels and settings aren't touched.</label>
+          {/if}
         {:else}
           <div class="err" role="alert">
             <strong>Console won't install this file.</strong>
