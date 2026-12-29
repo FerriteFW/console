@@ -107,6 +107,8 @@ class Firmware {
   private shippedBy: Releases = {};
   /** The parts written so far (the "parts" stage). */
   partsDone = $state(0);
+  /** The 4 KB sectors the last parts had to write: the ones the radio already held are left alone. */
+  partsWritten = 0;
   partsTotal = $state(0);
   /** The radio before the update (INFO), and after. */
   before = $state<Firmware_ | null>(null);
@@ -643,13 +645,14 @@ class Firmware {
     const got = radio.takeForUpdate();
     if (!got) throw new Error("The radio isn't connected: its SPI parts weren't written. Connect it and install the same file again.");
     try {
-      await writeParts(got.t, got.link, ffw, (m, d, n) => {
+      this.partsWritten = await writeParts(got.t, got.link, ffw, (m, d, n) => {
         this.message = m;
         this.partsDone = d;
         this.partsTotal = n;
       }, () => {
         if (!radio.holds(got.t)) throw new Abort("The cable went away (unplugged or disconnected) while the SPI parts were written: install the same file again.");
-      });
+      }, { all: devOpts.reloadAll });
+      devOpts.reloadAll = false;
     } catch (e) {
       throw new Error(`The firmware is updated, but its SPI parts didn't go in (${(e as Error).message}). It runs with short messages until they do: install the same file again.`);
     } finally {
