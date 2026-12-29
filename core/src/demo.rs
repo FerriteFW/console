@@ -9,7 +9,8 @@
 //!
 //! Records are the firmware's own: `READ`, `WRITE`, `DELETE`, `BEGIN` and `END` go to ferrite's link session
 //! over an in-memory store ([`crate::radioside`]), seeded with [`demo_set`], so channel programming against the demo
-//! meets every check the radio makes. `INFO` counts that store's channels and zones.
+//! meets every check the radio makes. `INFO` counts that store's channels and zones. `ACARS` (LINK-77) reads
+//! ferrite's sample ACARS traffic from the same session, the radio not listening.
 
 use crate::channels::{ChanView, ZoneView};
 use crate::plan::Set;
@@ -48,6 +49,8 @@ impl Default for DemoRadio {
         side.seed(&zones, &chans);
         side.seed_presets(&demo_presets());
         demo_lists(&mut side);
+        // LINK-77: ferrite's own sample ACARS traffic (ACARS-8), heard before the demo started
+        ferrite_app::acars::sample::feed(&side.store.acars, usize::MAX, ferrite_app::acars::FREQS[0], 0);
         DemoRadio {
             side,
             rx: Vec::new(),
@@ -103,6 +106,7 @@ impl DemoRadio {
                         | msg::BEGIN
                         | msg::END
                         | msg::LOG_READ
+                        | msg::ACARS
                         | msg::SUBSCRIBE => {
                             self.side.ask(ty, &p)
                         }
@@ -603,6 +607,29 @@ mod tests {
         assert_eq!(crate::log::parse_page(&rest).unwrap().records.len(), 1);
         let (st, _) = ask(&mut r, &mut s, msg::SUBSCRIBE, &crate::aprs::subscribe_payload(link::event::SUB_LOG, 0, false, false));
         assert_eq!(st, 0);
+    }
+
+    /// LINK-77: the demo's ACARS list is ferrite's sample traffic, read through ferrite's own session: the header,
+    /// each message, the end of the list `not found`, and mask 64 taken.
+    #[test]
+    fn demo_acars() {
+        use crate::acars::{head, message, request};
+        let (mut r, mut s) = (DemoRadio::new(), Session::new());
+        r.feed(&s.take_cable(0.0));
+        let (st, rest) = ask(&mut r, &mut s, msg::ACARS, &request(None, 0));
+        assert_eq!(st, 0);
+        let h = head(&rest).unwrap();
+        assert!(!h.listening);
+        assert!(h.count >= 8, "the sample traffic: {}", h.count);
+        let newest = message(&ask(&mut r, &mut s, msg::ACARS, &request(Some(0), 0)).1).unwrap();
+        assert_eq!((newest.label.as_str(), newest.reg.as_str()), ("Q0", "C-FJZS"), "newest first");
+        let all: Vec<_> =
+            (0..h.count).map(|i| message(&ask(&mut r, &mut s, msg::ACARS, &request(Some(i), 0)).1).unwrap()).collect();
+        assert!(all.iter().any(|m| m.flight == "AC0322" && m.text.starts_with("REQ WX")));
+        assert!(all.iter().any(|m| m.up && m.label == "RA"));
+        assert_eq!(ask(&mut r, &mut s, msg::ACARS, &request(Some(h.count), 0)).0, Status::NotFound as u8);
+        let sub = crate::aprs::subscribe_payload(link::event::SUB_LOG | link::event::SUB_ACARS, 0, false, false);
+        assert_eq!(ask(&mut r, &mut s, msg::SUBSCRIBE, &sub).0, 0);
     }
 
     /// The demo's records are ferrite's: its set reads back through the link as built, and INFO counts it.

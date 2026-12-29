@@ -20,6 +20,7 @@
 //! - [`settings`]: the radio-wide settings record as the menu shows it (Radio Settings).
 //! - [`aprs`]: the heard list, messages, sending one, and the events a subscription brings (LINK-44 – LINK-46).
 //! - [`aprs_settings`]: the APRS record as MENU 0 5 shows it (LINK-43), changed and checked as the settings are.
+//! - [`acars`]: the radio's ACARS list over the link (LINK-77) for Decoders › ACARS.
 //! - [`log`]: the event log (`LOG_READ`, LINK-42) for the Activity Log.
 //! - [`lists`]: the quick messages, waypoints and DTMF memories over the link (LINK-54 – LINK-56).
 //! - [`liveview`]: Live View from the radio's compact UI events (LINK-47, LINK-48), for Bluetooth.
@@ -36,6 +37,7 @@
 //! - [`model`]: the radios Console knows (RT-950 Pro, RM-08) as run-time data, picked by `HELLO`'s model byte.
 //! - [`zonecap`]: a zone holds 256 channels at most (CHAN-35): the counts, the refusal, and splitting a long list.
 
+pub mod acars;
 pub mod acars_own;
 pub mod airlines;
 pub mod answers;

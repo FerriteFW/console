@@ -40,6 +40,8 @@ pub struct MemStore {
     pub presets: RefCell<Vec<RangePreset>>,
     /// Each preset's skipped frequencies (SCAN-10, LINK-58), beside it: they move with it.
     pub preset_skips: RefCell<Vec<Vec<u32>>>,
+    /// ACARS's messages heard (chapter 27b, LINK-77), in RAM as on the radio: empty but for the demo's.
+    pub acars: ferrite_app::acars::AcarsLive,
     version: Cell<u32>,
 }
 
@@ -132,6 +134,9 @@ impl ChannelStore for MemStore {
 }
 
 impl Data for MemStore {
+    fn acars(&self) -> Option<&ferrite_app::acars::AcarsLive> {
+        Some(&self.acars)
+    }
     /// BOOT-20.2: the scratch radio offers Boot screen's Picture whatever the real one holds: a radio without a picture
     /// starts as with the logo (BOOT-20.1).
     fn boot_picture(&self) -> bool {

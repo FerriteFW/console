@@ -31,6 +31,7 @@ Start `npm run dev`, open http://localhost:1420 in Chrome. Close `term.py` and a
 5. Messages: conversations match the radio. Only with Dry TX on (MENU 0 8 9 2): send one to yourself, check the radio's toast and its state.
 6. APRS Settings: read, change Power, write (backup first). Check MENU 0 5 5 4. Open… the backup and write it back.
 7. Decoders › Pager: the pages match the radio's Pages list (MENU 0 4 2 1). Click a capcode: only its pages, as many as its count. Leave it open while a page comes in: it shows at the top without Refresh. Change Speed, write it, check MENU 0 4 2 5.
+8. Decoders › ACARS (Ferrite 0.9.15 or later): the list matches the radio's ACARS screen (MENU 0 3 8), newest first; it says "Listening on" the radio's frequency while that screen is open, "Not listening" once it's closed. Only messages with text: the same rows as the radio's ✱. Click a long joined message: its whole text. Leave it open while a message comes in: it shows at the top without Refresh. On older firmware: a short note, no error.
 
 ## Channels & Zones (cable). Keep every backup until done.
 

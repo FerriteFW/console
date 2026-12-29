@@ -134,6 +134,7 @@ class Radio {
   private wants = new Map<string, number>();
   private listeners = new Set<EventListener>();
   private listsListeners = new Set<() => void>();
+  private acarsListeners = new Set<(head: Uint8Array | null) => void>();
   private subWake: (() => void) | null = null;
   private resync = false;
   private lastEvSeq: number | null = null;
@@ -598,7 +599,7 @@ class Radio {
   }
 
   /**
-   * Events for `who` (`mask`: 1 heard, 2 messages, 8 the event log, 16 the radio state, 32 the lists): subscribed while any part wants them. The returned function
+   * Events for `who` (`mask`: 1 heard, 2 messages, 8 the event log, 16 the radio state, 32 the lists, 64 ACARS): subscribed while any part wants them. The returned function
    * stops wanting them.
    */
   want(who: string, mask: number): () => void {
@@ -614,6 +615,13 @@ class Radio {
   onEvents(f: EventListener): () => void {
     this.listeners.add(f);
     return () => this.listeners.delete(f);
+  }
+
+  /** LINK-77: ACARS's header changed (event kind 8, wanted with mask 64): its bytes, or null when events were lost.
+   *  The returned function stops listening. */
+  onAcars(f: (head: Uint8Array | null) => void): () => void {
+    this.acarsListeners.add(f);
+    return () => this.acarsListeners.delete(f);
   }
 
   /** LINK-71: the radio's channels, zones or range presets changed (wanted with mask 32). */
@@ -649,8 +657,9 @@ class Radio {
       }
       return;
     }
+    if (p[0] === P.event.ACARS || gap) for (const f of this.acarsListeners) f(p[0] === P.event.ACARS && !gap ? p.slice(1) : null);
     if (p[0] === P.event.LISTS || gap) for (const f of this.listsListeners) f();
-    if (p[0] === P.event.LISTS) return;
+    if (p[0] === P.event.LISTS || p[0] === P.event.ACARS) return;
     if (p[0] === P.event.STATE) {
       // LINK-67.1: the parts that changed, over the record kept; a gap or a part that can't be placed reads it whole
       if (this.stateReading) {

@@ -112,7 +112,7 @@ pub fn protocol() -> String {
                  "REBOOT": msg::REBOOT, "KEY": msg::KEY, "CMD": msg::CMD, "MORE": msg::MORE, "UI": msg::UI, "READ_MANY": msg::READ_MANY, "WRITE_MANY": msg::WRITE_MANY, "USED": msg::USED,
                  "LOG_READ": msg::LOG_READ, "SUBSCRIBE": msg::SUBSCRIBE, "EVENT": msg::EVENT, "HEARD": msg::HEARD, "MSGS": msg::MSGS, "MSG_SEND": msg::MSG_SEND, "MSG_STOP": msg::MSG_STOP,
                  "MSG_DELETE": msg::MSG_DELETE, "MSG_READ": aprs::MSG_READ, "AUDIO": msg::AUDIO, "AUDIO_DATA": msg::AUDIO_DATA,
-                 "DATA_READ": msg::DATA_READ, "DATA_WRITE": msg::DATA_WRITE, "CLOCK": msg::CLOCK, "STATE": msg::STATE, "TUNE": msg::TUNE, "BEACON": msg::BEACON, "SSB_WRITE": msg::SSB_WRITE },
+                 "DATA_READ": msg::DATA_READ, "DATA_WRITE": msg::DATA_WRITE, "CLOCK": msg::CLOCK, "STATE": msg::STATE, "TUNE": msg::TUNE, "BEACON": msg::BEACON, "SSB_WRITE": msg::SSB_WRITE, "ACARS": msg::ACARS },
         "data": { "READ": ferrite_console_core::link::data::READ, "CRC": ferrite_console_core::link::data::CRC,
                   "READ_MAX": ferrite_console_core::link::data::READ_MAX, "SECTOR": ferrite_console_core::link::data::SECTOR },
         "what": { "SETTINGS": what::SETTINGS, "CHANNEL": what::CHANNEL, "ZONE": what::ZONE, "PRESET": what::PRESET, "APRS": what::APRS, "POSITION": what::POSITION,
@@ -124,7 +124,7 @@ pub fn protocol() -> String {
         "caps": { "LZ": ferrite_console_core::link::caps::LZ, "AUDIO": ferrite_console_core::link::caps::AUDIO, "LINE_CMDS": ferrite_console_core::link::caps::LINE_CMDS },
         "waypointAdd": lists::WAYPOINT_ADD,
         "satAll": ferrite_console_core::link::ADD,
-        "event": { "SUB_HEARD": event::SUB_HEARD, "SUB_MSGS": event::SUB_MSGS, "SUB_UI": event::SUB_UI, "SUB_LOG": event::SUB_LOG, "SUB_STATE": event::SUB_STATE, "SUB_LISTS": event::SUB_LISTS, "LISTS": event::LISTS, "STATE": event::STATE, "LOG": event::LOG, "HEARD": event::HEARD,
+        "event": { "SUB_HEARD": event::SUB_HEARD, "SUB_MSGS": event::SUB_MSGS, "SUB_UI": event::SUB_UI, "SUB_LOG": event::SUB_LOG, "SUB_STATE": event::SUB_STATE, "SUB_LISTS": event::SUB_LISTS, "SUB_ACARS": event::SUB_ACARS, "ACARS": event::ACARS, "LISTS": event::LISTS, "STATE": event::STATE, "LOG": event::LOG, "HEARD": event::HEARD,
                    "MSG": event::MSG, "MSG_STATE": event::MSG_STATE, "UI": event::UI, "QUIET_MS": event::QUIET_MS, "DICT": liveview::DICT },
         "knobMax": key::KNOB_MAX,
         "keys": keys::NAMES,
@@ -1017,6 +1017,32 @@ impl FfwFile {
     pub fn region(&self, i: usize) -> String {
         self.steps[i].region.clone()
     }
+}
+
+/// LINK-77: an `ACARS` answer's header (or event kind 8's payload after the kind) as `{listening, hz, count,
+/// version}`, or `null` when it's short.
+#[wasm_bindgen]
+pub fn acars_head(b: &[u8]) -> String {
+    json(&ferrite_console_core::acars::head(b))
+}
+
+/// LINK-77: an `ACARS` answer with an index: its message and the text it carries (`ferrite_console_core::acars::
+/// Message`), or `null` when it's short.
+#[wasm_bindgen]
+pub fn acars_message(b: &[u8]) -> String {
+    json(&ferrite_console_core::acars::message(b))
+}
+
+/// LINK-77: the `ACARS` request: the header alone (`index` undefined), or a message and its text from `offset`.
+#[wasm_bindgen]
+pub fn acars_request(index: Option<u8>, offset: u16) -> Vec<u8> {
+    ferrite_console_core::acars::request(index, offset)
+}
+
+/// ACARS-6.1: the airline list's CSV as `{IATA: name}` (empty when it doesn't read).
+#[wasm_bindgen]
+pub fn acars_airlines(csv: &str) -> String {
+    json(&ferrite_console_core::acars::airline_names(csv))
 }
 
 /// ACARS-6.1: an airline table's header (its first 16 bytes, read from the radio or packed here) as
