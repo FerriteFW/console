@@ -648,7 +648,7 @@ pub(crate) mod tests {
         assert!(src.save(&app));
         let settings = *app.settings();
         let aprs = AprsCfg { ssid: 9, ..AprsCfg::DEFAULT };
-        src.request(Op::AprsCfg(aprs));
+        assert!(src.set_aprs_cfg(&aprs));
         assert!(block(src.run(Job::AprsSave)));
         for i in 0..5 {
             assert!(src.add_waypoint(&Waypoint { name: Buf::from(format!("WP{i}").as_bytes()), pos: Pos { lat: i * 1000, lon: -i * 1000 }, src: WpSrc::Marked }));
