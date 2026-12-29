@@ -1385,8 +1385,9 @@ class Rm08Install {
             this.total = n;
           },
           () => {},
-          { atStamp: "return" },
+          { atStamp: "return", all: devOpts.reloadAll },
         );
+        devOpts.reloadAll = false;
         this.lines.push(`SPI parts written and read back: ${this.ffwSummary?.parts.map((p) => p.file.replace(/^spi\//, "")).join(", ")}; the layout stamped.`);
       } else if (this.running === "install") await this.addSsb(link);
     } finally {

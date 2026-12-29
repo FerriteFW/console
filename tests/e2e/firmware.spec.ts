@@ -384,19 +384,24 @@ test("firmware: a .ffw: unsigned only with the developer option; the image, then
   expect(r.sha256).toBe(sha(btf));
 });
 
-test("firmware: SPI parts the radio already holds are left alone, new ones written (UPD-21)", async ({ page }) => {
+test("firmware: SPI parts the radio already holds are left alone, new ones written, all on request (UPD-21)", async ({ page }) => {
   test.setTimeout(240_000);
   setMode({});
   const file = testFfw(testBtf(16));
   await openConsole(page, "firmware");
   await connect(page);
   const written = () => page.evaluate(() => (window as any).ferrite.firmware.partsWritten);
-  // Two parts of one sector each: both new the first time, neither the second.
-  for (const want of [2, 0]) {
+  // Two parts of one sector each: both new the first time, neither the second; all of them on request, for one update.
+  for (const [want, reload] of [[2, false], [0, false], [2, true], [0, false]] as const) {
     await page.getByText("Advanced: install an update file (.ffw)").click(); // folded again, its file gone, after Close
     await page.getByLabel("Allow unsigned files").check();
     await pickFile(page, "ferrite-test.ffw", file);
-    await update(page);
+    await pressUpdate(page);
+    const all = wizard(page).locator('[data-k="reload-all"]');
+    await expect(all).not.toBeChecked();
+    if (reload) await all.check();
+    if (reload && process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/reload-all.png` });
+    await wizard(page).getByRole("button", { name: "Update", exact: true }).click();
     await expect(page.getByRole("region", { name: "Update done" })).toBeVisible({ timeout: 120_000 });
     expect(await written()).toBe(want);
     await expect.poll(() => page.evaluate(() => (window as any).ferrite.radio.hello?.layouts?.chip), { timeout: 20_000 }).toBe(3);

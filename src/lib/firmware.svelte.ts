@@ -651,7 +651,8 @@ class Firmware {
         this.partsTotal = n;
       }, () => {
         if (!radio.holds(got.t)) throw new Abort("The cable went away (unplugged or disconnected) while the SPI parts were written: install the same file again.");
-      });
+      }, { all: devOpts.reloadAll });
+      devOpts.reloadAll = false;
     } catch (e) {
       throw new Error(`The firmware is updated, but its SPI parts didn't go in (${(e as Error).message}). It runs with short messages until they do: install the same file again.`);
     } finally {

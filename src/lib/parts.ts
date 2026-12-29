@@ -15,6 +15,7 @@ export type PartsProgress = (message: string, done: number, total: number) => vo
 /**
  * Writes `ffw`'s parts over `link` (the cable, open, past HELLO), then waits for the radio to come back on `t`.
  * `held` throws when the cable went away. Resolves to the number of 4 KB sectors that had to be written.
+ * `all`: every sector is written again, the ones that are right already too.
  */
 export async function writeParts(
   t: Transport,
@@ -22,7 +23,7 @@ export async function writeParts(
   ffw: FfwFile,
   progress: PartsProgress,
   held: () => void,
-  opts: { atStamp?: "reconnect" | "return" } = {},
+  opts: { atStamp?: "reconnect" | "return"; all?: boolean } = {},
 ): Promise<number> {
   const n = ffw.len();
   let skip = false; // this sector already holds its bytes
@@ -56,7 +57,7 @@ export async function writeParts(
     if (want >= 0) {
       const got = new DataView(rest.buffer, rest.byteOffset).getUint32(0, true);
       if (kind === "same") {
-        skip = got === want >>> 0;
+        skip = !opts.all && got === want >>> 0;
         if (!skip) written++;
         continue;
       }
