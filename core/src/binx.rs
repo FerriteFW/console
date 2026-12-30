@@ -63,18 +63,18 @@ pub fn normalize(file: &[u8]) -> Result<std::borrow::Cow<'_, [u8]>, String> {
 }
 
 /// Intel HEX (decoded) as a flat image from APP_BASE, gaps 0xFF, trailing 0xFF dropped. Every record's checksum is
-/// checked; nothing below APP_BASE or past the flash is allowed.
+/// checked; nothing below APP_BASE or past the flash is allowed; anything after the end record is ignored. Works on
+/// bytes, so any input is refused rather than panicking.
 pub fn from_hex(text: &[u8]) -> Result<Vec<u8>, String> {
-    let end = text.windows(11).position(|w| w == b":00000001FF").ok_or("HEX: no end record")?;
-    let body = std::str::from_utf8(&text[..end]).map_err(|_| "HEX: not text".to_string())?;
-    let (mut base, mut img) = (0u32, Vec::<u8>::new());
-    for (n, line) in body.split(['\r', '\n']).filter(|l| !l.is_empty()).enumerate() {
+    let (mut base, mut img, mut ended) = (0u32, Vec::<u8>::new(), false);
+    let nib = |c: u8| (c as char).to_digit(16).map(|d| d as u8);
+    for (n, line) in text.split(|c| *c == b'\r' || *c == b'\n').filter(|l| !l.is_empty()).enumerate() {
         let bad = || format!("HEX: line {} isn't a valid record", n + 1);
-        let hex = line.strip_prefix(':').ok_or_else(bad)?;
+        let hex = line.strip_prefix(b":").ok_or_else(bad)?;
         if hex.len() % 2 != 0 || hex.len() < 10 {
             return Err(bad());
         }
-        let b: Vec<u8> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16)).collect::<Result<_, _>>().map_err(|_| bad())?;
+        let b: Vec<u8> = hex.chunks(2).map(|p| Some(nib(p[0])? << 4 | nib(p[1])?)).collect::<Option<_>>().ok_or_else(bad)?;
         let (len, addr, kind) = (b[0] as usize, u16::from_be_bytes([b[1], b[2]]) as u32, b[3]);
         if b.len() != len + 5 || b.iter().fold(0u8, |s, x| s.wrapping_add(*x)) != 0 {
             return Err(bad());
@@ -92,11 +92,18 @@ pub fn from_hex(text: &[u8]) -> Result<Vec<u8>, String> {
                 }
                 img[o..o + len].copy_from_slice(data);
             }
+            1 => {
+                ended = true;
+                break;
+            }
             2 if len == 2 => base = (u16::from_be_bytes([data[0], data[1]]) as u32) << 4,
             4 if len == 2 => base = (u16::from_be_bytes([data[0], data[1]]) as u32) << 16,
             3 | 5 => {} // the start address: the vector table says it
             _ => return Err(bad()),
         }
+    }
+    if !ended {
+        return Err("HEX: no end record".into());
     }
     while img.last() == Some(&0xFF) {
         img.pop();
@@ -248,8 +255,8 @@ pub fn stock_image(stock: &[u8], mcu: &[u8]) -> Result<(Vec<u8>, Vec<String>), S
     if !bad.is_empty() {
         return Err(format!("the stock file isn't an RM-08 image: {}", bad.join("; ")));
     }
-    if APP_BASE as usize + app.len() >= ICONS_END as usize {
-        // V0.16 and later carry the icons themselves: nothing is taken from the backup
+    if APP_BASE as usize + app.len() > STAGED_AT as usize {
+        // V0.16 and later carry the icons themselves (no earlier stock reaches 0x08080000): nothing from the backup
         if APP_BASE as usize + app.len() > FLASH_END as usize {
             return Err("the stock file runs past the end of the MCU's flash".into());
         }
@@ -486,6 +493,22 @@ mod tests {
         f = s.into_bytes();
         assert!(problems(&crypt(&f))[0].contains("outside the app area"));
         assert!(problems(b"Rar!\x1a\x07\x01\x00 and the rest")[0].contains("unpack it"), "V0.16 comes as a .rar");
+        // the reviewer's input: a multi-byte character in a record is refused, not a panic
+        assert!(problems(b":0\xC3\xA9000000000\r\n:00000001FF")[0].contains("isn't a valid record"));
+        assert!(problems(b":zz\r\n:00000001FF")[0].contains("isn't a valid record"));
+        assert!(problems(b":00000001FF")[0].contains("no data"));
+        // LF only, a lowercase end record and an extended segment address (type 02) are all valid Intel HEX
+        let mut text = crypt(&file);
+        let end = text.windows(11).position(|w| w == b":00000001FF").unwrap();
+        text.truncate(end);
+        let lf: Vec<u8> = text.iter().copied().filter(|c| *c != b'\r').collect();
+        let mut v = lf.clone();
+        v.extend_from_slice(b":00000001ff\n");
+        assert_eq!(normalize(&crypt(&v)).unwrap().as_ref(), &old[..]);
+        let s2 = String::from_utf8(lf).unwrap().replacen(":020000040800F2", ":020000020800F4\n:020000040800F2", 1);
+        let mut v = s2.into_bytes();
+        v.extend_from_slice(b":00000001FF");
+        assert_eq!(normalize(&crypt(&v)).unwrap().as_ref(), &old[..]);
     }
 
     /// Stock V0.16 and later carry the menu icons, so the way back takes the whole image from the file, even with a
