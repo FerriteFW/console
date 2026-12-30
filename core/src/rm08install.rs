@@ -31,10 +31,7 @@ pub const FERRITE_DATA: [(u32, u32); 6] =
 /// What a `.binX` holds: "reader" (its help names `fdump`: read only by construction), "restorer" (its mark,
 /// BACKUP-16.2), "image" (any other RM-08 image), or "" when it isn't an RM-08 file.
 pub fn image_kind(file: &[u8]) -> &'static str {
-    if !binx::problems(file).is_empty() {
-        return "";
-    }
-    let img = binx::crypt(file);
+    let Ok(img) = binx::decode(file) else { return "" };
     let has = |m: &[u8]| img.windows(m.len()).any(|w| w == m);
     if has(READER_MARK) {
         "reader"
