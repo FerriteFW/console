@@ -34,7 +34,7 @@
       <p>
         Console puts the restorer on the radio through Radtel's bootloader, writes your whole-chip backup back where Ferrite
         may have written (never calibration, the bootloader's fonts or the update area) and reads it back, then installs
-        Radtel's firmware with stock's menu icons from your backup. Console doesn't include Radtel's firmware: use the .binX
+        Radtel's firmware with stock's menu icons (from the stock file for V0.16 and later, else from your backup). Console doesn't include Radtel's firmware: use the .binX
         for your radio from Radtel.
       </p>
       <div class="row">
