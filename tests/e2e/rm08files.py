@@ -81,6 +81,29 @@ if ssb_from:
 put("stock.binX", binx_of(bytes(stock)))
 put("icons.bin", bytes((i * 13) & 0xFF for i in range(0x4000)))
 
+
+def hex_of(flat, base=0x08004000):
+    """Stock V0.16's form: the image as Intel HEX text (16-byte records, extended addresses, CRLF), 0xFF after the
+    end record to a whole packet, the whole file coded the same way."""
+    rec = lambda kind, addr, data: ":%s\r\n" % bytes([len(data), addr >> 8, addr & 0xFF, kind, *data,
+                                                      -(len(data) + (addr >> 8) + (addr & 0xFF) + kind + sum(data)) & 0xFF]).hex().upper()
+    out, seg = [], None
+    for i in range(0, len(flat), 16):
+        at = base + i
+        if at >> 16 != seg:
+            seg = at >> 16
+            out.append(rec(4, 0, seg.to_bytes(2, "big")))
+        out.append(rec(0, at & 0xFFFF, flat[i:i + 16]))
+    t = ("".join(out) + ":00000001FF\r\n").encode()
+    t += b"\xff" * ((-len(t)) % 56)
+    return fakerm08.crypt(t)
+
+
+# stock V0.16 as Radtel ships it (Dec 2026): Intel HEX, and its own icons from 0x08080000 (none from the backup)
+v016 = bytearray(image(0x0A_3FCC, fakerm08.STOCK_MARK + b" V0.16", pattern=0x22))
+v016[0x0808_0000 - 0x0800_4000:0x0808_0000 - 0x0800_4000 + 16] = b"V016 icons here!"
+put("stock-v016.binX", hex_of(bytes(v016)))
+
 chip = bytearray(b"\xff" * (4 << 20))
 chip[0x0000:0x2000] = bytes((i * 5 + 1) & 0xFF for i in range(0x2000))          # stock's settings
 chip[0xF000:0x10000] = bytes((i * 3 + 7) & 0xFF for i in range(0x1000))         # calibration
@@ -105,6 +128,7 @@ put("chip-ssb.bin", bytes(chip))  # Add SSB on a radio already on Ferrite, from 
 put("chip-ssb2.bin", bytes(chip))
 put("chip-stall.bin", bytes(chip))  # the cancelled wait's test: a stock radio of its own
 put("chip-stamp.bin", bytes(chip))  # the stamp's late restart: a radio of its own
+put("chip-v016.bin", bytes(chip))  # Back to stock with stock V0.16 (HEX, its own icons)
 put("chip-linger.bin", bytes(chip))  # Back to stock with the restorer's device lingering after FINISH
 put("chip-resume.bin", bytes(chip))  # Back to stock cancelled, Console restarted, finished
 put("chip-keysoff.bin", bytes(chip))  # Install from stock: stock's switched-off device's open never settles (console#247)
@@ -113,7 +137,7 @@ put("chip-keyscancel.bin", bytes(chip))  # the same, the wait cancelled
 for name, c, rchip in (("state.json", "chip.bin", "scrambled"), ("state-ferrite.json", "chip-ferrite.bin", "as_is"),
                         ("state-ssb.json", "chip-ssb.bin", "scrambled"),
                         ("state-ssb2.json", "chip-ssb2.bin", "scrambled"), ("state-stall.json", "chip-stall.bin", "scrambled"), ("state-stamp.json", "chip-stamp.bin", "scrambled"),
-                        ("state-linger.json", "chip-linger.bin", "scrambled"), ("state-resume.json", "chip-resume.bin", "scrambled"),
+                        ("state-linger.json", "chip-linger.bin", "scrambled"), ("state-v016.json", "chip-v016.bin", "scrambled"), ("state-resume.json", "chip-resume.bin", "scrambled"),
                         ("state-keysoff.json", "chip-keysoff.bin", "scrambled"), ("state-keyscancel.json", "chip-keyscancel.bin", "scrambled")):
     with open(os.path.join(out, name), "w") as f:
         st = {"flash": os.path.join(out, c), "stock": os.path.join(out, "stock.binX"), "icons": os.path.join(out, "icons.bin"),
