@@ -127,12 +127,13 @@ pub struct Flasher {
 impl Flasher {
     /// Refuses a file that isn't an RM-08 image (the model tag at 0x3E0 and 0x7E0, the vectors, the size).
     pub fn new(binx_file: &[u8]) -> Result<Flasher, Vec<String>> {
-        let bad = binx::problems(binx_file);
+        let binx_file = binx::normalize(binx_file).map_err(|e| vec![e])?;
+        let bad = binx::problems(&binx_file);
         if !bad.is_empty() {
             return Err(bad);
         }
         Ok(Flasher {
-            packets: binx::packets(binx_file),
+            packets: binx::packets(&binx_file),
             state: Fl::Hello,
             ask: Ask::new(HANDSHAKE, 0, BOOT_HELLO, FLASH_SENDS, "the bootloader's handshake"),
             resends: 0,

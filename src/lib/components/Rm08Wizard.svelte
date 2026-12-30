@@ -279,7 +279,7 @@
             <label class="drop">
               <input type="file" accept=".fbin" hidden aria-label="RM-08 backup file" onchange={(e) => picked("backup", e)} />
               <span class="what">Your whole-chip backup (.fbin)</span>
-              <span class="for">The file Install saved before Ferrite went in: it puts back your channels, settings and stock's menu icons.</span>
+              <span class="for">The file Install saved before Ferrite went in: it puts back your channels and settings, and stock's menu icons when the stock file doesn't carry them (before V0.16).</span>
               <span data-k="rm08-restore-backup">{R.backup ? `${R.backup.name} (radio ID ${R.backup.uid})` : "Click to choose"}</span>
             </label>
             <label class="drop">
