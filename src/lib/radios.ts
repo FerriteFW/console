@@ -17,13 +17,15 @@ export type RadioCard = {
   about: string;
   /** Not yet: the line it shows instead, and it can't be picked (""). */
   soon: string;
+  /** How settled Ferrite is on it, a tag beside its name ("Experimental"); none for a settled radio. */
+  stage?: string;
   /** The ways to connect it, in order. */
   ways: RadioWay[];
 };
 
 const RT950_CARD: RadioCard = { slug: "rt950", name: "RT-950 Pro", about: "The handheld, and radios built on the same hardware.", soon: "", ways: ["cable", "bluetooth"] };
 /** The RM-08 in its tester build (RM08_BUILD): kept out of a release build's bundle (check-release.mjs). */
-export const RM08_CARD: RadioCard = { slug: "rm08", name: "RM-08", about: "The mobile radio, over USB-C, Bluetooth or your network.", soon: "", ways: ["usb", "bluetooth", "touch"] };
+export const RM08_CARD: RadioCard = { slug: "rm08", name: "RM-08", about: "The mobile radio, over USB-C, Bluetooth or your network.", soon: "", stage: "Experimental", ways: ["usb", "bluetooth", "touch"] };
 /** The RM-08 in a release build: locked, its coming-soon line and nothing else. */
 export const rm08Locked = (soon: string): RadioCard => ({ slug: "rm08", name: "RM-08", about: "", soon, ways: [] });
 

@@ -6,7 +6,7 @@ import { back, next, shown, type Facts, type WizardKind } from "./rm08steps";
 
 const KEY = "rm08-wizard";
 
-function load(): { kind: WizardKind; page: number } | null {
+function load(): { kind: WizardKind; page: number; warned?: boolean } | null {
   try {
     const v = JSON.parse(sessionStorage.getItem(KEY) ?? "null");
     return v && (v.kind === "install" || v.kind === "restore" || v.kind === "update") && typeof v.page === "number" ? v : null;
@@ -18,6 +18,7 @@ function load(): { kind: WizardKind; page: number } | null {
 /** The facts the steps go by, from the install's state. */
 export function facts(): Facts {
   return {
+    warned: rm08wizard.warned,
     readerOk: !!R.reader,
     backup: !!R.backup && R.backupFrom !== "",
     backupFromFile: R.backupFrom === "file",
@@ -32,6 +33,8 @@ export function facts(): Facts {
 class Rm08Wizard {
   kind = $state<WizardKind | null>(load()?.kind ?? null);
   page = $state(load()?.page ?? 0);
+  /** Install: the warning on its first page is ticked as read (kept over a reload, asked again next time). */
+  warned = $state(load()?.warned === true);
   /** Opened again by a reload (no job runs any more: the step is started again, from where the radio is). */
   resumed = $state(!!load());
 
@@ -46,7 +49,7 @@ class Rm08Wizard {
 
   private persist() {
     try {
-      if (this.kind) sessionStorage.setItem(KEY, JSON.stringify({ kind: this.kind, page: this.page }));
+      if (this.kind) sessionStorage.setItem(KEY, JSON.stringify({ kind: this.kind, page: this.page, warned: this.warned }));
       else sessionStorage.removeItem(KEY);
     } catch {
       /* private mode: for this page load */
@@ -61,6 +64,11 @@ class Rm08Wizard {
       this.page = 0;
     }
     this.resumed = false;
+    this.persist();
+  }
+
+  warn(read: boolean) {
+    this.warned = read;
     this.persist();
   }
 
@@ -90,6 +98,7 @@ class Rm08Wizard {
     if (k === "update" && R.step.update === "done") R.forget("update");
     this.kind = null;
     this.page = 0;
+    this.warned = false;
     this.resumed = false;
     this.persist();
   }

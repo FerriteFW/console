@@ -18,6 +18,8 @@ export const TITLES: Record<WizardKind, string> = {
 
 /** What the pages need to know, as rm08install has it. */
 export type Facts = {
+  /** Install: the owner ticked that they read the warning (Ferrite on the RM-08 is experimental). */
+  warned: boolean;
   /** The reader image is there (bundled or chosen). */
   readerOk: boolean;
   /** A whole-chip backup is in hand: taken now, or opened from a file. */
@@ -40,6 +42,7 @@ export function reach(kind: WizardKind, f: Facts): number {
   if (kind === "install") {
     if (f.done.install) return 4;
     if (f.ferriteIn) return 3;
+    if (!f.warned) return 0;
     if (f.backup && (f.backupFromFile || f.saved)) return 3;
     if (f.backup) return 2;
     return f.readerOk ? 1 : 0;

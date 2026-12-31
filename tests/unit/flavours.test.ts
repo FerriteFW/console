@@ -135,8 +135,8 @@ test("flavours: the update's summary names a kept flavour once in front, each si
   assert.deepEqual(versionsLine("", null, "0.9.15", "0.9.16"), { lead: "", now: "0.9.15", next: "0.9.16" });
 });
 
-test("UPD-37: Ferrite XL is marked Early access; standard and unknown flavours have no stage", () => {
-  assert.equal(flavourStage("xl"), "Early access");
+test("UPD-37: no flavour has a stage tag since 0.9.21 (Ferrite XL was Early access)", () => {
+  assert.equal(flavourStage("xl"), "");
   assert.equal(flavourStage(""), "");
   assert.equal(flavourStage("big"), "");
 });

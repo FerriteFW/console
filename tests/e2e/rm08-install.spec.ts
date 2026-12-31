@@ -77,6 +77,10 @@ async function startInstall(page: Page) {
   await wiz(page).getByText("Already backed up this radio, or your own reader and restorer images").click();
   await wiz(page).getByLabel("RM-08 reader or restorer").setInputFiles([file("reader.binX"), file("restorer.binX")]);
   await expect(wiz(page).getByText("reader.binX, restorer.binX")).toBeVisible();
+  // experimental: the warning is ticked before anything goes on
+  await expect(wiz(page).getByRole("button", { name: "Next", exact: true })).toBeDisabled();
+  await wiz(page).getByLabel("I've read the warning").check();
+  await expect(wiz(page).getByRole("button", { name: "Next", exact: true })).toBeEnabled();
 }
 
 /** Back up starts the backup; Console asks for EXIT + BAND on stock (the fake's owner does it), then the power key. */

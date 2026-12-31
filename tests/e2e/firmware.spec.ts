@@ -216,7 +216,7 @@ test("firmware: UPD-37 flavours: Update keeps the radio's flavour, another behin
   await expect(page.locator('[data-k="flavour-switch"]')).toHaveCount(0);
   await expect(page.locator('[data-k="flavour-now"]')).toHaveText(/Standard\s*· stays Standard/); // said for the standard flavour too
   await expect(page.locator('[data-k="flavour-change"]')).toContainText("Ferrite XL");
-  await expect(page.locator('[data-k="flavour-change"]')).toContainText("Early access");
+  await expect(page.locator('[data-k="flavour-change"]')).not.toContainText("Early access");
   await page.locator('[data-k="flavour-change"]').click();
   const cards = page.locator('[data-k="flavour-card"]');
   await expect(cards.locator('[data-k="flavour-name"]')).toHaveText(["Standard", "Ferrite XL"]);
