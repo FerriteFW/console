@@ -1,15 +1,13 @@
-// Data from data.ferritefw.dev (through sitedata.ts) for the channel library's tabs: licensed sites (Canada's TAFL and
-// the US FCC's ULS), airports (OurAirports) and repeaters (HearHam). Per kind: the rows near the library's place, the sources' attribution
+// Data from data.ferritefw.dev (through sitedata.ts) for the channel library's tabs: licensed sites (Canada's TAFL,
+// the US FCC's ULS and Australia's ACMA RRL), airports (OurAirports) and repeaters (HearHam). Per kind: the rows near the library's place, the sources' attribution
 // and dates, updates the server offers, and each source's offline copy ("Save for offline"). One client for all,
 // so the indexes and tiles are fetched and kept once.
 import { untrack } from "svelte";
-import { SiteData, type NearResult, type Site, type TopIndex, type TopSource } from "./sitedata.ts";
+import { LICENSED_SOURCES, SOURCE_NAMES, SiteData, type NearResult, type Site, type TopIndex, type TopSource } from "./sitedata.ts";
 
-/** Short names for the sources the data repo publishes; another source shows its title. */
-const NAMES: Record<string, string> = { tafl: "Canada", fcc: "US", airports: "Airports", repeaters: "Repeaters" };
 const client = new SiteData();
 
-export const sourceName = (src: string, title = src) => NAMES[src] ?? title;
+export const sourceName = (src: string, title = src) => SOURCE_NAMES[src] ?? title;
 
 export type Near = NearResult & { coords: Float64Array; key: string };
 
@@ -145,7 +143,7 @@ export class Sites {
 }
 
 /** Licensed sites (the Licensed sites tab). */
-export const sites = new Sites(["tafl", "fcc"]);
+export const sites = new Sites(LICENSED_SOURCES.map((x) => x.src));
 /** Airports (the Airports tab). */
 export const airportSites = new Sites(["airports"]);
 /** Amateur repeaters (Near me's Repeaters). */

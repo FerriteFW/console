@@ -1,6 +1,6 @@
 <script lang="ts">
   // The "near me" map (Add channels › Near me, Map): the kinds shown (Repeaters, Business & public, Airports: the dialog's
-  // sidebar; Canada and the US switched on: NearbyTab) near the place on one Leaflet map (bundled; OpenStreetMap tiles, attributed). It fills
+  // sidebar; Canada, the US and Australia switched on: NearbyTab) near the place on one Leaflet map (bundled; OpenStreetMap tiles, attributed). It fills
   // the big dialog; Picked is a slim column on its right (below it on a narrow window). One marker per site (a name at a position) with its frequency count;
   // nearby markers cluster into a count until zoomed in (cluster.ts). A marker opens a small popup with a box per
   // frequency. Your pin is

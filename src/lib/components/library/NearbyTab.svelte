@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Near me: the place (PlacePicker), Canada and the US as sub-filters of Licensed, then the map (the default) or the
+  // Near me: the place (PlacePicker), Canada, the US and Australia as sub-filters of Licensed, then the map (the default) or the
   // list. The kinds shown (Licensed, Airports, Repeaters) are switched in the dialog's sidebar (LibraryDialog, which
   // also loads them); only those show and go in Add (nearby.svelte.ts). The list with several kinds is the licensed
   // groups, then the airports, then the repeaters. When no place is given yet and a radio is connected, its GPS fix
@@ -8,6 +8,7 @@
   import { radio } from "../../radio.svelte";
   import { airportSites, repeaterSites, sites } from "../../sites.svelte";
   import { nearby } from "../../nearby.svelte";
+  import { LICENSED_SOURCES } from "../../sitedata";
   import PlacePicker from "./PlacePicker.svelte";
   import SitesTab from "./SitesTab.svelte";
   import AirportsTab from "./AirportsTab.svelte";
@@ -24,10 +25,6 @@
   repeaterSites.start();
   library.loadFixed();
   if (!library.placeText.trim() && radio.phase === "connected") library.placeFromRadio(true);
-  const SOURCES = [
-    { src: "tafl", label: "Canada" },
-    { src: "fcc", label: "US" },
-  ];
   /** Licensed sites per source near the place (a name at a position), whether switched on or not. */
   const counts = $derived.by(() => {
     const c: Record<string, number> = {};
@@ -51,7 +48,7 @@
   const siteHere = $derived(new Set(nearby.siteAll.map((e) => e.src)));
   const airHere = $derived(new Set(nearby.airports.length ? ["airports"] : []));
   const rptHere = $derived(new Set(nearby.repeaters.length ? ["repeaters"] : []));
-  const chips = $derived(nearby.showLic ? SOURCES.filter((x) => counts[x.src]) : []);
+  const chips = $derived(nearby.showLic ? LICENSED_SOURCES.filter((x) => counts[x.src]) : []);
 </script>
 
 <div class="top">
