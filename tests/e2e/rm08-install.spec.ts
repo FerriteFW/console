@@ -570,6 +570,7 @@ test("rm08: an update file with nothing for the RM-08 is refused", async ({ page
   // straight to Install with a backup of this radio's (Ferrite's tools/rm08.py's), as an owner who has one
   await wiz(page).getByText("Already backed up this radio, or your own reader and restorer images").click();
   await wiz(page).getByLabel("RM-08 backup (.fbin)").first().setInputFiles({ ...file("rm08py.fbin"), mimeType: "application/zip" });
+  await wiz(page).getByLabel("I've read the warning").check();
   await nextStep(page);
   await atStep(page, "install", 3);
   const card = wiz(page);
