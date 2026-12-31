@@ -1,1 +1,0 @@
-var e=()=>{throw Error(`This build has no RM-08 core.`)};export{e as default};
