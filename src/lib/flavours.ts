@@ -16,8 +16,8 @@ export type FlavourInfo = {
   models: string[];
   /** Beside the version at the top ("0.9.15 XL"); none for the standard flavour. */
   tag?: string;
-  /** How settled it is, shown as a tag on its card and beside its name ("Early access": its screens are newer and may
-   *  still change); none for a settled flavour. */
+  /** How settled it is, shown as a tag on its card and beside its name ("Early access", as Ferrite XL had until
+   *  0.9.21); none for a settled flavour. */
   stage?: string;
   /** Its name inside a sentence, when that differs ("This switches your radio to standard Ferrite."). */
   inText?: string;
@@ -41,7 +41,6 @@ export const FLAVOURS: Record<string, FlavourInfo> = {
   xl: {
     name: "Ferrite XL",
     tag: "XL",
-    stage: "Early access",
     about: "Larger 16 px text, for easier reading",
     text: "For eyes that find the standard text small. The text is larger (16 px, titles 20 px), so a menu shows seven or eight rows and scrolls with a mark at the right, a setting's help takes four lines and the # help turns pages, and a few short labels are left off where they don't fit. Your channels, settings and keys are the same as standard Ferrite.",
     models: ["rt950"],
@@ -53,7 +52,7 @@ export const FLAVOURS: Record<string, FlavourInfo> = {
 export const isFlavourSlug = (s: unknown): s is string => typeof s === "string" && /^[a-z][a-z0-9]{0,15}$/.test(s);
 
 export const flavourName = (slug: string): string => FLAVOURS[slug]?.name ?? slug;
-/** UPD-37: the flavour's stage tag ("Early access" for Ferrite XL), or "" when it's settled or unknown. */
+/** UPD-37: the flavour's stage tag, or "" when it's settled or unknown. */
 export const flavourStage = (slug: string): string => FLAVOURS[slug]?.stage ?? "";
 export const flavourAbout = (slug: string): string => FLAVOURS[slug]?.about ?? "";
 /** UPD-37: a flavour's card text: its longer text, else its line, else nothing (a flavour Console doesn't know). */
