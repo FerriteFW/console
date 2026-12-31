@@ -34,7 +34,7 @@ export const TWO_SEND_FROM = "0.9.12";
 /** The first Ferrite that takes a picture to send over Bluetooth (LINK-60, decision 642): there `DATA_WRITE` from
  *  Bluetooth is accepted wholly inside send slot 0 or 1 and refused everywhere else. An older one refuses every raw
  *  write from Bluetooth, so Console writes pictures to it over the cable only. */
-export const BLE_WRITE_FROM = "0.9.20";
+export const BLE_WRITE_FROM = "0.9.21";
 
 /** Whether a radio on `firmware` takes a picture write over this link: the cable (or the RM-08's USB) always,
  *  Bluetooth from [`BLE_WRITE_FROM`]. */

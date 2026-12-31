@@ -1,6 +1,6 @@
 // SSTV pictures (ferrite manual chapter 27a, SSTV-4): the radio's four picture slots read raw (`DATA_READ`, LINK-59,
 // either link) and a picture to send written into slot 0 or 1 (`DATA_WRITE`, LINK-60: the cable, or Bluetooth from
-// Ferrite 0.9.20, decision 642), each checked by its CRC. The slots' format and the write's order: sstv.ts.
+// Ferrite 0.9.21, decision 642), each checked by its CRC. The slots' format and the write's order: sstv.ts.
 import { P } from "./core";
 import type { Link } from "./link";
 import { radio } from "./radio.svelte";
@@ -19,7 +19,7 @@ export const canWrite = () => atLeast(radio.hello?.firmware ?? "", PICTURES_FROM
 /** Whether the connected radio takes a picture to send in slot `k`: slot 1 from 0.9.12 (decision 558). */
 export const canWriteSlot = (k: number) => canWrite() && (k === 0 || atLeast(radio.hello?.firmware ?? "", TWO_SEND_FROM));
 
-/** Whether the connected radio takes a picture write over this link: the cable always, Bluetooth from 0.9.20. */
+/** Whether the connected radio takes a picture write over this link: the cable always, Bluetooth from 0.9.21. */
 export const canWriteHere = () => writesOver(radio.hello?.firmware ?? "", radio.wired);
 
 class Pictures {

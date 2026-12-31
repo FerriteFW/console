@@ -1,7 +1,7 @@
 <script lang="ts">
   import WritesNote from "../components/WritesNote.svelte";
   // SSTV pictures (ferrite manual chapter 27a, SSTV-4): two pictures to send, each picked here, cropped to 320 x 256
-  // and written to the radio over the cable (the RM-08: its USB), or over Bluetooth from Ferrite 0.9.20 (LINK-60,
+  // and written to the radio over the cable (the RM-08: its USB), or over Bluetooth from Ferrite 0.9.21 (LINK-60,
   // decision 642); the received ones, read from the radio (either link) and saved as PNG.
   import { canWrite, canWriteHere, canWriteSlot, pictures, type Slot } from "../pictures.svelte";
   import { radio } from "../radio.svelte";
@@ -10,7 +10,7 @@
 
   const connected = $derived(radio.phase === "connected");
   const cable = $derived(radio.wired);
-  // LINK-60 (decision 642): Bluetooth takes a picture write from 0.9.20; an older radio, the cable only
+  // LINK-60 (decision 642): Bluetooth takes a picture write from 0.9.21; an older radio, the cable only
   const here = $derived(canWriteHere());
   // LINK-61: before 0.9.6 a raw write there starts an update, so the slots to send are shown read-only there
   const writable = $derived(!connected || canWrite());

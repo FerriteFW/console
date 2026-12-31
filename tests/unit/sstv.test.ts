@@ -126,11 +126,11 @@ test("sstv: a slot's header counts only with the slot's kind (SSTV-4.1, decision
   assert.equal(decodeSlotHeader(3, send), null);
 });
 
-test("sstv: a picture write over Bluetooth from 0.9.20, the cable always (LINK-60, decision 642)", () => {
-  assert.equal(BLE_WRITE_FROM, "0.9.20");
+test("sstv: a picture write over Bluetooth from 0.9.21, the cable always (LINK-60, decision 642)", () => {
+  assert.equal(BLE_WRITE_FROM, "0.9.21");
   assert.equal(writesOver("0.9.19", true), true, "the cable: any version");
-  assert.equal(writesOver("0.9.19", false), false, "Bluetooth before 0.9.20: the cable only");
-  assert.equal(writesOver("v0.9.20", false), true);
+  assert.equal(writesOver("0.9.20", false), false, "Bluetooth before 0.9.21: the cable only");
+  assert.equal(writesOver("v0.9.21", false), true);
   assert.equal(writesOver("0.10.0", false), true);
   assert.equal(writesOver("", false), false, "an unknown version: the cable only");
 });
