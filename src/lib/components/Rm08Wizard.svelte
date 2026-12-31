@@ -194,7 +194,7 @@
         <h3>Your radio</h3>
         <ul class="notes">
           <li>Connect the RM-08's USB-C DATA port to this computer and keep it on a 13.8 V supply.</li>
-          <li>Console first backs up the whole radio (its SPI flash, and the MCU's flash with stock's menu icons) with a read-only reader. Nothing is written until you have saved that backup.</li>
+          <li>Console first backs up the whole radio (its SPI flash, and the MCU's flash with stock's menu icons). To do that it puts a small reading program in place of the radio's firmware. Your channels, settings and calibration aren't touched before you have saved that backup.</li>
           <li>Each time the bootloader finishes, the radio switches itself off: Console beeps and says when to press and hold its power key (until the boot screen shows). On stock, it asks you to hold EXIT and BAND while you switch the radio on.</li>
         </ul>
         {@render theRadio()}
@@ -228,7 +228,7 @@
           <p class="sub">Saved a backup of this radio already (on stock, before Ferrite)? <label class="btn small">Use it…<input type="file" accept=".fbin" hidden aria-label="RM-08 backup (.fbin)" onchange={(e) => picked("backup", e)} /></label></p>
         {/if}
         {@render progress("backup")}
-        {#if R.step.backup === "failed" && !busy}<p class="sub">Nothing was written. Switch the radio off and on if it doesn't answer, then try again.</p>{/if}
+        {#if R.step.backup === "failed" && !busy}<p class="sub">Your channels, settings and calibration weren't touched. Switch the radio off and on if it doesn't answer, then try again.</p>{/if}
         {@render nav({ label: R.step.backup === "failed" ? "Try again" : "Back up", disabled: !R.reader, run: () => R.backUp() })}
       {:else if at === 2}
         <h3>Save the backup</h3>
