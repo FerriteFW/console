@@ -28,7 +28,7 @@
     "build:single:rm08": "npm run wasm && npm run fonts && VITE_RM08=1 vite build --mode single",
     "build:app:rm08": "npm run wasm && npm run fonts && VITE_RM08=1 vite build --mode app",
     "tauri:build:rm08": "tauri build --config \"{\\\"build\\\":{\\\"beforeBuildCommand\\\":\\\"npm run build:app:rm08\\\"}}\"",
-    "check:release": "vite build --outDir target/release-check && node scripts/check-release.mjs target/release-check"
+    "check:release": "vite build --outDir target/release-check && node scripts/check-release.mjs target/release-check --rm08"
   },
   "devDependencies": {
     "@playwright/test": "^1.64.1",

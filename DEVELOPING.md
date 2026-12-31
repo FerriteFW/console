@@ -139,7 +139,7 @@ runs over it unchanged (transport kind `"usb"`).
 - The e2e tests (`tests/e2e/usb.spec.ts`) use `FERRITE_E2E_RM08_SIM` (a `ferrite-sim` built with
   `--features radio-rm08`, e.g. `cargo build -p ferrite-sim --features radio-rm08 --target-dir /tmp/sim-rm08` in
   `../ferrite`), else `../ferrite/target-rm08/debug/ferrite-sim`, else the RT-950's simulator.
-- Ferrite Touch (RM-08 tester build only): the panel is the radio's USB host and relays its reports at
+- Ferrite Touch (RM-08 only): the panel is the radio's USB host and relays its reports at
   `ws://HOST/bridge?token=CODE` (tools/bridge.py's "hid" protocol). "Ferrite Touch" in the bar, the welcome and the
   RM-08 wizard opens a dialog for the address (default `rm08head.local`) and access code, kept in local storage; the
   code goes only into the relay's URL, never into a message or the debug log. The desktop app opens the socket in the
@@ -156,9 +156,9 @@ runs over it unchanged (transport kind `"usb"`).
   radio" brings the cards back), and never show the pick while their job runs. The e2e config keeps the RT-950 Pro
   (`storageState`); `noPick` (helpers.ts) starts without one. Each radio is a card with Console's drawing of it, its real
   home screen inside (`src/assets/radios/*.svg`, made by `node scripts/radio-pictures.mjs [ferrite checkout]` from
-  `sim/golden`). A release build shows the RM-08 locked, "Coming soon" (`src/lib/comingsoon.ts`), and a radio that
-  answers as one gets only "RM-08 support is coming soon in Console."; `npm run check:release` wants exactly those
-  texts there and no other RM-08 entry point. `npm run e2e:public` (`VITE_DEV_TOOLS=1 VITE_RM08=0`, into
+  `sim/golden`). The RM-08 is in every build since 0.9.21, marked Experimental; `npm run check:release` checks
+  it's all there. A build with `VITE_RM08=0` shows it locked, "Coming soon" (`src/lib/comingsoon.ts`), and a radio that
+  answers as one gets only "RM-08 support is coming soon in Console.". `npm run e2e:public` (`VITE_DEV_TOOLS=1 VITE_RM08=0`, into
   `target/e2e-public/`) runs `tests/e2e/public.spec.ts` against that build.
 - Linux: the user needs access to `/dev/hidraw*` for 2E3C:5745, in Chrome as in the app: copy
   `tools/desktop/linux/70-ferrite-rm08.rules` to `/etc/udev/rules.d/`, `sudo udevadm control --reload && sudo udevadm

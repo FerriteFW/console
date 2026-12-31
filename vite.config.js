@@ -136,11 +136,11 @@ function rm08Off(rm08) {
 
 // `vite build --mode single` (npm run build:single): Console as one HTML file that runs opened from disk, everything
 // inlined (scripts, styles, fonts, the wasm core, the firmware), in dist-single/.
-// The RM-08 tester build (src/lib/rm08build.ts): VITE_RM08=1, the dev server, or the developer-tools build;
-// VITE_RM08=0 a release build's RM-08 even so (`npm run e2e:public`: the developer tools, the RM-08 coming soon).
-export default defineConfig(({ mode, command }) => {
+// The RM-08 (src/lib/rm08build.ts) is in every build since 0.9.21. VITE_RM08=0 builds without it, the RM-08 coming
+// soon, as releases before that were (`npm run e2e:public`).
+export default defineConfig(({ mode }) => {
   const env = { ...loadEnv(mode, process.cwd(), "VITE_"), ...process.env };
-  const rm08 = env.VITE_RM08 !== "0" && (command === "serve" || env.VITE_RM08 === "1" || env.VITE_DEV_TOOLS === "1");
+  const rm08 = env.VITE_RM08 !== "0";
   return {
     // Relative asset paths in the single file, so BASE_URL ("./") also prefixes the embedded paths appfetch.ts strips.
     base: mode === "single" ? "./" : "/",

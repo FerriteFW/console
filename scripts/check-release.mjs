@@ -1,8 +1,8 @@
-// A release build carries no way into the RM-08 (src/lib/rm08build.ts), only that it's coming (src/lib/comingsoon.ts):
-// none of its pages' or wizard's texts, no RM-08
+// A build has the RM-08 whole (every release since 0.9.21), or no way into it (VITE_RM08=0, src/lib/rm08build.ts), only
+// that it's coming (src/lib/comingsoon.ts): none of its pages' or wizard's texts, no RM-08
 // wasm core, no .binX, no manifest entry for one, and no public/firmware/tmp/ (a bench backup) in any build.
-//   node scripts/check-release.mjs <dir>          a release build (dist/, dist-single/ or the desktop app's)
-//   node scripts/check-release.mjs <dir> --rm08   the RM-08 tester build: all of it there (no tmp/ either)
+//   node scripts/check-release.mjs <dir>          a build without the RM-08 (dist/, dist-single/ or the desktop app's)
+//   node scripts/check-release.mjs <dir> --rm08   a release build: all of the RM-08 there (no tmp/ either)
 // `npm run check:release` builds the website release into target/release-check/ and checks it.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -57,4 +57,4 @@ if (problems.length) {
   console.error(`${dir}: not ${rm08 ? "an RM-08 tester" : "a release"} build:\n  ${problems.join("\n  ")}`);
   process.exit(1);
 }
-console.log(`${dir}: ${rm08 ? "the RM-08 tester build: its entry points are there" : "no RM-08 entry points"} (${files.length} files)`);
+console.log(`${dir}: ${rm08 ? "the RM-08's entry points are there" : "no RM-08 entry points"} (${files.length} files)`);
