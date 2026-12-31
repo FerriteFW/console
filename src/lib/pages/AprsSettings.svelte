@@ -59,7 +59,7 @@
     try {
       const o = await openFile(f);
       // An old backup of this page's own part: the status line already says it was loaded.
-      notice = o.parts.length === 1 && o.parts[0] === "aprs" && !o.failed.length ? "" : o.notice;
+      notice = o.parts.length === 1 && o.parts[0] === "aprs" && !o.failed.length && !o.moved ? "" : o.notice;
     } catch (err) {
       s.error = (err as Error).message;
     }

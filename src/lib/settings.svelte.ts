@@ -4,15 +4,18 @@
 // the backup first, LINK-21.2, then the diff, then the write on confirm: the records' write session, then a read
 // back), backup files back in. Every value, choice, check and diff is the Rust core's (ferrite's own App and link session);
 // this file moves records and lines.
+import { partModel, type Moved } from "./moved";
 import { lengthNote } from "./recordLength";
 import { backupFailed } from "./backupError";
 import {
+  coreSlug,
   extrasFromAcars,
   extrasFromRadio,
   P,
   settingsCodeplugPart,
   settingsLen,
   settingsMerge,
+  settingsMoved,
   settingsPlan,
   settingsRestore,
   settingsKeepPin,
@@ -48,13 +51,15 @@ export type SettingsWriteStep =
       whole: boolean;
       /** LINK-26: the loaded file's settings that only the radio changes, left as the radio has them. */
       radioOnly?: string[];
+      /** The edits or the file are another radio's: which, and what doesn't carry over. */
+      moved?: Moved | null;
     }
   | { step: "writing"; plan: SettingsPlan }
   | { step: "done"; plan: SettingsPlan; verified: boolean; error: string; kept: Kept };
 
 /** LINK-21.1: the review step of a write from the merge (shared with APRS settings). */
-export function reviewStep(plan: SettingsPlan, fresh: Uint8Array, kept: Kept, m: Merged, whole: boolean, radioOnly: string[] = []): SettingsWriteStep {
-  return { step: "review", plan, fresh, kept, want: m.record, wantEx: m.extras, radio: m.radio, overridden: m.overridden, whole, radioOnly };
+export function reviewStep(plan: SettingsPlan, fresh: Uint8Array, kept: Kept, m: Merged, whole: boolean, radioOnly: string[] = [], moved: Moved | null = null): SettingsWriteStep {
+  return { step: "review", plan, fresh, kept, want: m.record, wantEx: m.extras, radio: m.radio, overridden: m.overridden, whole, radioOnly, moved };
 }
 
 /** The record without the PIN lock, as a .ferrite carries it. */
@@ -113,6 +118,12 @@ class RadioSettings {
   keepPin = false;
   /** LINK-21.4: the loaded file's settings that only the radio changes, left as the radio has them when it opened. */
   radioOnly: string[] = [];
+  /** The radio `record` is for, by its slug ("" not known): the one read, or the file's until it is fitted to it. */
+  model = "";
+  /** The radio `base` was read from. */
+  private baseModel = "";
+  /** The loaded file was another radio's: which, and what didn't carry over. */
+  moved = $state.raw<Moved | null>(null);
   /** `base` is a read from the radio (not a file loaded before any read): the write merges the edits onto the radio's
    *  record as it is then (LINK-21.1). */
   baseFromRadio = $state(false);
@@ -161,6 +172,9 @@ class RadioSettings {
       whole: this.whole,
       source: this.source,
       at: Date.now(),
+      model: this.model,
+      baseModel: this.baseModel,
+      moved: this.moved,
     };
   }
 
@@ -169,6 +183,9 @@ class RadioSettings {
     this.show(k.record, k.extras);
     this.whole = k.whole;
     this.keepPin = true;
+    this.model = k.model ?? "";
+    this.baseModel = k.baseModel ?? "";
+    this.moved = k.moved ?? null;
   }
 
   private show(record: Uint8Array, extras: Extras) {
@@ -200,6 +217,8 @@ class RadioSettings {
     this.baseFromRadio = fromRadio;
     this.whole = false;
     this.radioOnly = [];
+    this.model = this.baseModel = fromRadio ? (radio.model?.slug ?? "") : "";
+    this.moved = null;
     this.baseExtras = extras;
     this.show(r, extras);
     this.baseValues = this.values(this.view!);
@@ -243,6 +262,8 @@ class RadioSettings {
       this.whole = false;
       this.keepPin = false;
       this.radioOnly = [];
+      this.model = "";
+      this.moved = null;
       this.refused = {};
       this.source = "";
       return;
@@ -250,6 +271,8 @@ class RadioSettings {
     this.show(this.base, this.baseExtras);
     this.whole = false;
     this.radioOnly = [];
+    this.model = this.baseModel;
+    this.moved = null;
     this.refused = {};
     this.source = "Edits undone: as read";
   }
@@ -262,22 +285,32 @@ class RadioSettings {
   }
 
   /** A backup file (or a codeplug's settings.json) into the editor as unwritten changes (Write then shows the diff to
-   * the radio and restores it): true when loaded. A value the file lacks (a file from before it) stays as read. */
-  loadFile(text: string, name: string, codeplug = false): boolean {
+   * the radio and restores it): true when loaded. A value the file lacks (a file from before it) stays as read. `model`:
+   * the radio it came from (else as the file says). */
+  loadFile(text: string, name: string, codeplug = false, model = partModel(text)): boolean {
     this.error = "";
     try {
       const r = settingsRestore(text);
       let rec = new Uint8Array(r.record);
       // A codeplug has no PIN lock: the radio's own (as read) stays, and the write takes it from its fresh read.
       if (codeplug && this.base) rec = settingsKeepPin(rec, this.base);
-      const extras = { ...this.extras, ...r.extras };
+      let extras = { ...this.extras, ...r.extras };
+      // Another radio's file onto the one read: what only one of the two has stays as this one has it.
+      let moved: Moved | null = null;
+      if (this.base && this.baseFromRadio && this.baseModel === coreSlug() && model && model !== this.baseModel) {
+        const f = settingsMoved(rec, extras, this.base, this.baseExtras, true);
+        ({ record: rec, extras } = f);
+        moved = { from: model, left: f.left };
+      }
       // LINK-26: what only the radio changes (region, Extend TX, PIN, setup, ports) stays the radio's, as its menu
       // here can't change it either; the write takes it again from its fresh read.
       let kept: string[] = [];
       if (this.base) ({ record: rec, kept } = settingsKeepRadioOnly(rec, extras, this.base));
-      this.radioOnly = kept;
       if (!this.base) this.took(rec, extras, "", false);
       else this.show(rec, extras);
+      this.radioOnly = kept;
+      this.moved = moved;
+      this.model = moved ? this.baseModel : model;
       this.whole = true;
       this.source = `Loaded ${name} (saved ${r.saved}${r.radio.callsign ? `, ${r.radio.callsign}` : ""})${kept.length ? `; as the radio has ${kept.length === 1 ? "it" : "them"} (changed only on the radio): ${kept.join(", ")}` : ""}`;
       this.keepPin = codeplug;
@@ -301,6 +334,14 @@ class RadioSettings {
         this.base && this.baseFromRadio
           ? settingsMerge(this.base, this.baseExtras, this.record!, this.extras, fresh, extras, this.whole)
           : { record: this.record!, extras: this.extras, radio: [], overridden: [] };
+      // Another radio's (edits on its settings, or its file opened before this one was read): fitted to this one.
+      let moved = this.moved;
+      const here = radio.model?.slug;
+      if (this.model && here && this.model !== here) {
+        const f = settingsMoved(m.record, m.extras, fresh, extras, this.whole);
+        moved = { from: this.model, left: f.left };
+        m = { ...m, record: f.record, extras: f.extras, overridden: m.overridden.filter((c) => !f.left.includes(`${c.path} ${c.name}`)) };
+      }
       let radioOnly: string[] = [];
       if (this.whole) {
         const k = settingsKeepRadioOnly(m.record, m.extras, fresh);
@@ -308,7 +349,7 @@ class RadioSettings {
         radioOnly = [...new Set([...this.radioOnly, ...k.kept])];
       }
       const plan = settingsPlan(fresh, extras, m.record, m.extras);
-      this.write = reviewStep(plan, fresh, kept, m, this.whole, radioOnly);
+      this.write = reviewStep(plan, fresh, kept, m, this.whole, radioOnly, moved);
     } catch (e) {
       this.write = null;
       this.error = backupFailed(e);

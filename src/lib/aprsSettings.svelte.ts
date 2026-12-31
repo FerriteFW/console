@@ -10,6 +10,7 @@ import { lengthNote } from "./recordLength";
 import { backupFailed } from "./backupError";
 import { RadioError, WriteError } from "./link";
 import { keepEdits, type KeptEdits } from "./keptEdits.svelte";
+import { partModel } from "./moved";
 import { prewrite, type Kept } from "./prewrite";
 import { partRadio, radio } from "./radio.svelte";
 import { readExtras, reviewStep, same, sendCmds, type SettingsWriteStep } from "./settings.svelte";
@@ -71,6 +72,10 @@ class AprsSettings {
     return this.fileOnly ? `the file${changed && ` and ${changed}`}` : changed;
   }
 
+  /** The radio `record` came from, by its slug ("" not known): the one read, or the file's; and `base`'s. */
+  model = "";
+  private baseModel = "";
+
   /** What is kept for the next visit. */
   snapshot(): KeptEdits | null {
     if (!this.base || !this.record) return null;
@@ -83,6 +88,8 @@ class AprsSettings {
       whole: this.whole,
       source: this.source,
       at: Date.now(),
+      model: this.model,
+      baseModel: this.baseModel,
     };
   }
 
@@ -90,6 +97,8 @@ class AprsSettings {
     this.took(k.base, k.baseExtras, `Restored from your last visit (${new Date(k.at).toLocaleString()})${k.whole ? `: ${k.source.replace(/^Restored from your last visit \([^)]*\): /, "")}` : ""}`, k.fromRadio);
     this.show(k.record, k.extras);
     this.whole = k.whole;
+    this.model = k.model ?? "";
+    this.baseModel = k.baseModel ?? "";
   }
 
   private show(record: Uint8Array, extras: Extras) {
@@ -124,6 +133,7 @@ class AprsSettings {
     this.base = r;
     this.baseFromRadio = fromRadio;
     this.whole = false;
+    this.model = this.baseModel = fromRadio ? (radio.model?.slug ?? "") : "";
     this.baseExtras = extras;
     this.show(r, extras);
     this.baseValues = Object.fromEntries(this.view!.items.map((i) => [i.id, i.value]));
@@ -163,12 +173,14 @@ class AprsSettings {
       this.baseExtras = this.extras = {};
       this.baseValues = {};
       this.whole = false;
+      this.model = "";
       this.refused = {};
       this.source = "";
       return;
     }
     this.show(this.base, this.baseExtras);
     this.whole = false;
+    this.model = this.baseModel;
     this.refused = {};
     this.source = "Edits undone: as read";
   }
@@ -182,7 +194,7 @@ class AprsSettings {
 
   /** A backup file (or a codeplug's aprs.json) into the editor as unwritten changes (true when loaded); a value the
    * file lacks (a file from before it) stays as read. */
-  loadFile(text: string, name: string): boolean {
+  loadFile(text: string, name: string, model = partModel(text)): boolean {
     this.error = "";
     try {
       const r = aprsRestore(text);
@@ -191,6 +203,7 @@ class AprsSettings {
       if (!this.base) this.took(rec, extras, "", false);
       else this.show(rec, extras);
       this.whole = true;
+      this.model = model;
       this.source = `Loaded ${name} (saved ${r.saved}${r.radio.callsign ? `, ${r.radio.callsign}` : ""})`;
       return true;
     } catch (e) {
@@ -211,7 +224,9 @@ class AprsSettings {
           ? aprsMerge(this.settingsRec, this.base, this.baseExtras, this.record, this.extras, fresh, extras, this.whole)
           : { record: this.record, extras: this.extras, radio: [], overridden: [] };
       const plan = aprsPlan(this.settingsRec, fresh, extras, m.record, m.extras);
-      this.write = reviewStep(plan, fresh, kept, m, this.whole);
+      // The APRS record is the same on both radios: another's all carries over.
+      const moved = this.model && this.model !== radio.model?.slug ? { from: this.model, left: [] } : null;
+      this.write = reviewStep(plan, fresh, kept, m, this.whole, [], moved);
     } catch (e) {
       this.write = null;
       this.error = backupFailed(e);

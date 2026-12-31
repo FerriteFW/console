@@ -791,6 +791,14 @@ pub fn settings_keep_radio_only(record: &[u8], ex: &str, from: &[u8]) -> Result<
     Ok(json(&serde_json::json!({ "record": rec, "kept": kept })))
 }
 
+/// The other radio's settings as this one can hold them, as `{record, extras, left}`: `left` names what doesn't carry
+/// over (`settings::moved`).
+#[wasm_bindgen]
+pub fn settings_moved(record: &[u8], ex: &str, from: &[u8], from_ex: &str, whole: bool) -> Result<String, JsError> {
+    let (rec, ex, left) = settings::moved(record, &extras(ex)?, from, &extras(from_ex)?, whole);
+    Ok(json(&serde_json::json!({ "record": rec, "extras": ex, "left": left })))
+}
+
 /// `record` with the PIN lock's fields from `from` (the radio's own record).
 #[wasm_bindgen]
 pub fn settings_keep_pin(record: &[u8], from: &[u8]) -> Vec<u8> {

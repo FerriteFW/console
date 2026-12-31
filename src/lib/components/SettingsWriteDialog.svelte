@@ -4,6 +4,7 @@
   // confirm, and the read back. For Radio Settings, and for APRS settings (`store`, `what`).
   import { settings, type SettingsWriteStep } from "../settings.svelte";
   import KeptBackup from "./KeptBackup.svelte";
+  import MovedNote from "./MovedNote.svelte";
 
   type Store = { write: SettingsWriteStep | null; closeWrite(): void; commitWrite(): Promise<void> };
   let { store = settings as Store, what = "settings" }: { store?: Store; what?: string } = $props();
@@ -25,14 +26,15 @@
         <p>Reading the radio's {what} for a backup first…</p>
       {:else if w.step === "review"}
         <KeptBackup kept={w.kept} {what} close={() => store.closeWrite()} />
+        {#if w.moved}<MovedNote what={w.whole ? "This file" : "What you edited"} from={w.moved.from} left={w.moved.left} />{/if}
         {#if w.radio.length}
           <!-- LINK-21.1: what changed on the radio since the read, and which of those this write replaces. -->
           <div class="drift" data-k="drift">
             <p class="note">
               {#if w.whole}
-                Changed on the radio since the read. The loaded file is written whole: it replaces what it sets differently.
+                {w.moved ? "Different on this radio" : "Changed on the radio since the read"}. The loaded file is written whole: it replaces what it sets differently.
               {:else}
-                Changed on the radio since the read. The write keeps these and puts only your edits on top{w.overridden.length ? "; where you edited the same setting, your edit wins" : ""}.
+                {w.moved ? "Different on this radio" : "Changed on the radio since the read"}. The write keeps these and puts only your edits on top{w.overridden.length ? "; where you edited the same setting, your edit wins" : ""}.
               {/if}
             </p>
             <ul>

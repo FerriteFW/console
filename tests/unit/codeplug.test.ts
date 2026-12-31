@@ -62,6 +62,7 @@ test("the example's manifest is what Console writes", () => {
   assert.equal(m.version, VERSION);
   // Unknown radio facts are left out, not written empty.
   assert.deepEqual(manifest({ settings: "{}" }, { callsign: "" }, "0.1.0").radio, {});
+  assert.deepEqual(manifest({ settings: "{}" }, { model: "rm08" }, "0.9.21").radio, { model: "rm08" }, "which radio");
   assert.deepEqual(manifest({ contacts: "{}", channels: "{}" }, {}, "0.1.0").parts, ["channels", "contacts"], "in PARTS order");
   assert.deepEqual([...PARTS], ["channels", "presets", "settings", "aprs", "contacts", "quick", "waypoints", "dtmf", "pager", "satellites"]);
 });

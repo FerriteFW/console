@@ -64,6 +64,7 @@ import { moveMap, orderMap, zoneMap } from "./reorder";
 import { dropZone } from "./zonedrop";
 import { copyChannels } from "./chancopy";
 import { WriteError } from "./link";
+import { partModel } from "./moved";
 import { prewrite, type Kept as Backup } from "./prewrite";
 import { partRadio, radio } from "./radio.svelte";
 
@@ -77,7 +78,7 @@ export type HomeOp = { from: number | null; to: number | null };
  *  give them) with their skip lists (LINK-58). */
 export type ReadResult = { set: ChannelSet; home: Home; presets: Preset[] | null; from: From; lists: string };
 /** The table, its home channel and the range presets, as the undo list keeps them. */
-type Snap = { set: ChannelSet; home: Home; presets: Preset[]; whole: boolean };
+type Snap = { set: ChannelSet; home: Home; presets: Preset[]; whole: boolean; model: string };
 /** Which radio a table was read from: its fingerprint, and its name for the notices. */
 export type From = { id: string; name: string };
 /** Something on the radio that a write would undo or replace (console#254). */
@@ -165,6 +166,10 @@ class Channels {
   private lists = "";
   /** The table came whole from a file (a backup, a .ferrite): a write makes the radio match it. */
   private whole = false;
+  /** The radio the table came from, by its slug ("" not known): the one read, or the file's (moved.ts). */
+  model = "";
+  /** The radio `base` was read from. */
+  private baseModel = "";
   /** The table is behind the radio connected: its lists changed since the read, or it is another radio. */
   stale = $state<"" | "changed" | "other">("");
   /** The fresh read under review, for `settle`. */
@@ -244,7 +249,7 @@ class Channels {
   private remember() {
     this.history = [
       ...this.history.slice(-99),
-      { set: clone($state.snapshot(this.table) as ChannelSet), home: this.home, presets: clone($state.snapshot(this.presets) as Preset[]), whole: this.whole },
+      { set: clone($state.snapshot(this.table) as ChannelSet), home: this.home, presets: clone($state.snapshot(this.presets) as Preset[]), whole: this.whole, model: this.model },
     ];
   }
 
@@ -256,6 +261,7 @@ class Channels {
     this.table = prev.set;
     this.home = prev.home;
     this.whole = prev.whole;
+    this.model = prev.model;
     this.homeFromFile = false;
     this.presets = prev.presets;
   }
@@ -467,6 +473,7 @@ class Channels {
         const { set, home, presets } = got;
         this.readFrom(got);
         this.whole = false;
+        this.model = this.baseModel = radio.model?.slug ?? "";
         this.base = clone(set);
         this.table = clone(set);
         this.baseHome = this.home = home;
@@ -527,7 +534,7 @@ class Channels {
 
   /** A backup file (or a codeplug's channels.json) into the table as unwritten changes (Write then shows the diff
    *  against the radio): true when loaded, else `error` says why. */
-  loadFile(text: string, name: string): boolean {
+  loadFile(text: string, name: string, model = partModel(text)): boolean {
     this.error = "";
     try {
       const r = restoreFile(text);
@@ -537,6 +544,7 @@ class Channels {
       this.remember();
       this.table = split.set;
       this.whole = true;
+      this.model = model;
       // console#257: the file's home channel with its channels, when it says (one from before doesn't: left as it is).
       if (r.home !== undefined) {
         this.home = r.home;
@@ -752,6 +760,7 @@ class Channels {
         this.home = backHome;
         this.homeFromFile = false;
         this.whole = false;
+        this.model = this.baseModel = radio.model?.slug ?? "";
         if (backPresets) this.presets = clone(backPresets);
         this.history = [];
         this.restored = 0;
@@ -1282,6 +1291,7 @@ class Channels {
     this.remember();
     this.table = this.base ? clone(this.base) : { zones: [], channels: [] };
     this.whole = false;
+    this.model = this.baseModel;
     this.home = this.baseHome;
     this.homeFromFile = false;
     this.presets = clone(this.basePresets ?? []);
@@ -1304,6 +1314,8 @@ class Channels {
         this.from = saved.from ?? null;
         this.lists = saved.lists ?? "";
         this.whole = saved.whole ?? false;
+        this.model = saved.model ?? "";
+        this.baseModel = saved.baseModel ?? "";
         this.basePresets = saved.basePresets ?? null;
         this.presets = saved.presets ?? [];
         this.source = `Restored from your last visit (${new Date(saved.at).toLocaleString()})`;
@@ -1333,6 +1345,8 @@ class Channels {
               from: this.from,
               lists: this.lists,
               whole: this.whole,
+              model: this.model,
+              baseModel: this.baseModel,
               basePresets: $state.snapshot(this.basePresets),
               presets: $state.snapshot(this.presets),
               at: Date.now(),
@@ -1352,7 +1366,7 @@ class Channels {
   }
 }
 
-type Kept = { base: ChannelSet | null; table: ChannelSet; baseHome?: Home; home?: Home; basePresets?: Preset[] | null; presets?: Preset[]; from?: From | null; lists?: string; whole?: boolean; at: number };
+type Kept = { base: ChannelSet | null; table: ChannelSet; baseHome?: Home; home?: Home; basePresets?: Preset[] | null; presets?: Preset[]; from?: From | null; lists?: string; whole?: boolean; model?: string; baseModel?: string; at: number };
 
 /** One record in IndexedDB: the working table and what it was read as. */
 const kept = (() => {
