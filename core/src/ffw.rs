@@ -835,8 +835,9 @@ impl Ffw {
     }
 }
 
-/// The raw writes that put the parts on the radio (UPD-21; LINK-60 – LINK-62): each part's sectors erased, its
-/// bytes that aren't erased programmed 64 at a time, the part read back by CRC; `layout` (the radio's entry's)
+/// The raw writes that put the parts on the radio (UPD-21; LINK-60 – LINK-62): sector by sector, a `same` step (the
+/// sector's CRC as it should end up: when the radio's matches, the writer skips that sector's erase and programs),
+/// the erase, and the bytes that aren't erased programmed 64 at a time; then the whole part read back by CRC; `layout` (the radio's entry's)
 /// stamped last, on which the radio restarts (the RM-08 switches off: a reset drops its power hold). Every target is
 /// checked again here.
 pub fn write_plan(parts: &[Part], layout_version: u16) -> Result<Vec<Step>, String> {
@@ -850,19 +851,27 @@ pub fn write_plan(parts: &[Part], layout_version: u16) -> Result<Vec<Step>, Stri
         out.push(Step { kind: "part", msg: msg::DATA_WRITE, addr: p.addr, len: 0, payload: pl, expect: None, region: p.file.clone() });
         let end = p.addr + p.data.len() as u32;
         for s in (p.addr..end).step_by(data::SECTOR as usize) {
+            let bytes = &p.data[(s - p.addr) as usize..((s - p.addr + data::SECTOR) as usize).min(p.data.len())];
+            // The whole sector as writing it would leave it: erased past the part's end
+            let mut whole = bytes.to_vec();
+            whole.resize(data::SECTOR as usize, 0xFF);
+            let mut pl = vec![data::CRC];
+            pl.extend(s.to_le_bytes());
+            pl.extend(data::SECTOR.to_le_bytes());
+            out.push(Step { kind: "same", msg: msg::DATA_READ, addr: s, len: data::SECTOR, payload: pl, expect: Some(crc32(&whole)), region: p.file.clone() });
             let mut pl = vec![data::ERASE];
             pl.extend(s.to_le_bytes());
             out.push(Step { kind: "erase", msg: msg::DATA_WRITE, addr: s, len: data::SECTOR, payload: pl, expect: None, region: p.file.clone() });
-        }
-        for (i, piece) in p.data.chunks(data::PROGRAM_MAX).enumerate() {
-            if piece.iter().all(|&b| b == 0xFF) {
-                continue;
+            for (i, piece) in bytes.chunks(data::PROGRAM_MAX).enumerate() {
+                if piece.iter().all(|&b| b == 0xFF) {
+                    continue;
+                }
+                let a = s + (i * data::PROGRAM_MAX) as u32;
+                let mut pl = vec![data::PROGRAM];
+                pl.extend(a.to_le_bytes());
+                pl.extend_from_slice(piece);
+                out.push(Step { kind: "program", msg: msg::DATA_WRITE, addr: a, len: piece.len() as u32, payload: pl, expect: None, region: p.file.clone() });
             }
-            let a = p.addr + (i * data::PROGRAM_MAX) as u32;
-            let mut pl = vec![data::PROGRAM];
-            pl.extend(a.to_le_bytes());
-            pl.extend_from_slice(piece);
-            out.push(Step { kind: "program", msg: msg::DATA_WRITE, addr: a, len: piece.len() as u32, payload: pl, expect: None, region: p.file.clone() });
         }
         let mut pl = vec![data::CRC];
         pl.extend(p.addr.to_le_bytes());
@@ -942,6 +951,31 @@ mod tests {
         assert!(plan.iter().all(|s| s.kind != "program" || s.addr / 256 == (s.addr + s.len - 1) / 256), "never across a page");
         // Our zip writer and ffw.py's agree: the same entries, read back the same.
         assert!(read_with(key(), &rezip(&entries(GOOD)), false).is_ok());
+    }
+
+    /// UPD-21: each sector is asked about before it is erased, as the whole sector should end up, and its programs
+    /// follow its own erase; the part's read-back stays whatever was skipped.
+    #[test]
+    fn each_sector_is_compared_before_its_erase() {
+        let mut d: Vec<u8> = (0..data::SECTOR + 100).map(|i| (i % 251) as u8).collect();
+        d[..128].fill(0xFF);
+        let plan = write_plan(&[Part { file: "spi/x".into(), addr: 0x09_0000, data: d.clone() }], 3).unwrap();
+        let kinds: Vec<_> = plan.iter().filter(|s| s.kind != "program").map(|s| (s.kind, s.addr)).collect();
+        assert_eq!(kinds, [("part", 0x09_0000), ("same", 0x09_0000), ("erase", 0x09_0000), ("same", 0x09_1000), ("erase", 0x09_1000), ("crc", 0x09_0000), ("stamp", 0)]);
+        let mut at = 0;
+        for s in &plan {
+            match s.kind {
+                "erase" => at = s.addr,
+                "program" => assert_eq!(s.addr & !(data::SECTOR - 1), at, "under its own sector's erase"),
+                _ => {}
+            }
+        }
+        d.resize(2 * data::SECTOR as usize, 0xFF);
+        let same: Vec<_> = plan.iter().filter(|s| s.kind == "same").collect();
+        for (s, want) in same.iter().zip(d.chunks(data::SECTOR as usize)) {
+            assert_eq!((s.msg, s.len, s.expect), (msg::DATA_READ, data::SECTOR, Some(crc32(want))));
+            assert_eq!(s.payload, [&[data::CRC][..], &s.addr.to_le_bytes(), &data::SECTOR.to_le_bytes()].concat());
+        }
     }
 
     /// UPD-34: a format 1 file is the RT-950 Pro's alone: an RM-08 gets nothing from it.

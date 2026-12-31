@@ -3,13 +3,14 @@
   // can't fit at once. Slots (the radio state, LINK-67, on any screen, with the tuning commands, LINK-68; from an
   // older radio the readback's cards, home only), Heard now (the APRS card's rows, the heard list and the event
   // log, whichever Console has already read, and the event log's new events as they happen: LINK-57), Radio (the
-  // status bar and INFO), Listen. Nothing here reads the radio by itself: it shows what Console already has, and
+  // status bar or the radio state, and INFO), Listen. Nothing here reads the radio by itself: it shows what Console already has, and
   // what the radio sends.
   import { P, type Kv, type SlotNow } from "../core";
   import { radio } from "../radio.svelte";
   import { listen } from "../listen.svelte";
   import { aprs, ago, atKey } from "../aprs.svelte";
   import { activity } from "../activity.svelte";
+  import { panelRadio } from "../panelradio";
 
   let { hearing }: { hearing: string } = $props();
 
@@ -121,14 +122,7 @@
       .slice(0, 5);
   });
 
-  const bar = $derived(ui?.bar ?? null);
-  const gps = $derived.by(() => {
-    const g = s(bar?.gps);
-    if (!g || g === "off") return { text: "off", tone: "" };
-    if (g === "fix") return { text: "fix", tone: "ok" };
-    return { text: g === "search" ? "searching" : g, tone: "warn" };
-  });
-  const bt = $derived(!bar ? "" : !n(bar.bt_on) ? "off" : n(bar.bt) ? "connected" : "on");
+  const facts = $derived(panelRadio(ui?.bar, now, radio.model?.supply));
   const build = $derived(radio.info?.build ?? radio.hello?.build ?? null);
 
   const listenText = $derived(
@@ -227,20 +221,15 @@
     <h4>Radio</h4>
     {#if connected && radio.info}
       <dl>
-        {#if bar}
-          {#if bar.supply !== undefined && bar.supply !== ""}
-            <!-- A fixed supply (the RM-08): its volts, amber at or below 11.7 V, red under 10.6 V (the readback's tier) -->
-            <dt>Supply</dt>
-            <dd class:warn={n(bar.tier) >= 1} data-k="supply">{(n(bar.supply) / 1000).toFixed(1)} V{n(bar.tier) >= 2 ? " · low" : n(bar.tier) === 1 ? " · sagging" : ""}</dd>
-          {:else}
-            <dt>Battery</dt>
-            <dd class:warn={n(bar.low) === 1}>{n(bar.battery)}%{n(bar.low) === 1 ? " · low" : ""}</dd>
-          {/if}
+        {#if facts}
+          <!-- A fixed supply (the RM-08): its volts, amber at or below 11.7 V, red under 10.6 V -->
+          <dt>{facts.power.label}</dt>
+          <dd class:warn={facts.power.warn} data-k={facts.power.label.toLowerCase()}>{facts.power.text}</dd>
           <dt>GPS</dt>
-          <dd class={gps.tone}>{gps.text}</dd>
-          {#if radio.model?.bluetooth !== false}
+          <dd class={facts.gps.tone} data-k="gps">{facts.gps.text}</dd>
+          {#if facts.bluetooth !== null && radio.model?.bluetooth !== false}
             <dt>Bluetooth</dt>
-            <dd>{bt}</dd>
+            <dd>{facts.bluetooth}</dd>
           {/if}
         {/if}
         <dt>Firmware</dt>

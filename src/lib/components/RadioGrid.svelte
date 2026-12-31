@@ -33,6 +33,7 @@
       {#if PICTURES[r.slug]}<span class="pic"><img src={PICTURES[r.slug]} alt={`${r.name} with Ferrite`} class={r.slug} /></span>{/if}
       <span class="head">
         <strong>{r.name}</strong>
+        {#if r.stage}<span class="tag stage" data-k="radio-stage">{r.stage}</span>{/if}
         {#if r.soon}<span class="tag">Coming soon</span>{:else if value === r.slug && tag}<span class="tag chosen">{tag}</span>{/if}
       </span>
       <span class="line" data-k={r.soon ? "radio-soon" : undefined}>{r.soon || r.about}</span>
@@ -113,6 +114,10 @@
     border-radius: 999px;
     border: 1px solid var(--line);
     color: var(--sub);
+  }
+  .tag.stage {
+    border-color: var(--amber);
+    color: var(--amber);
   }
   .tag.chosen {
     border-color: var(--blue);

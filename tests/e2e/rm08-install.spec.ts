@@ -77,6 +77,10 @@ async function startInstall(page: Page) {
   await wiz(page).getByText("Already backed up this radio, or your own reader and restorer images").click();
   await wiz(page).getByLabel("RM-08 reader or restorer").setInputFiles([file("reader.binX"), file("restorer.binX")]);
   await expect(wiz(page).getByText("reader.binX, restorer.binX")).toBeVisible();
+  // experimental: the warning is ticked before anything goes on
+  await expect(wiz(page).getByRole("button", { name: "Next", exact: true })).toBeDisabled();
+  await wiz(page).getByLabel("I've read the warning").check();
+  await expect(wiz(page).getByRole("button", { name: "Next", exact: true })).toBeEnabled();
 }
 
 /** Back up starts the backup; Console asks for EXIT + BAND on stock (the fake's owner does it), then the power key. */
@@ -361,11 +365,11 @@ async function noBundledRestorer(page: Page) {
 
 /** Back to stock's first page from the Back to stock tab: the backup (Ferrite's tools/rm08.py's, of the fake's chip)
  *  and the stock image chosen, the restorer under Advanced. */
-async function restoreFiles(page: Page, info: TestInfo, name: string, restorer = true) {
+async function restoreFiles(page: Page, info: TestInfo, name: string, restorer = true, stock = "stock.binX") {
   const w = wiz(page);
   await w.getByLabel("RM-08 backup file").setInputFiles({ ...file("rm08py.fbin"), mimeType: "application/zip" });
-  await w.getByLabel("Radtel's stock firmware for the RM-08").setInputFiles(file("stock.binX"));
-  await expect(w.locator('[data-k="rm08-stock-notes"]')).toContainText("the icons");
+  await w.getByLabel("Radtel's stock firmware for the RM-08").setInputFiles(file(stock));
+  await expect(w.locator('[data-k="rm08-stock-notes"]')).toContainText(stock === "stock.binX" ? "the icons" : "with its icons");
   if (restorer) {
     const adv = w.locator('[data-k="rm08-restorer-adv"]');
     await expect(adv).toBeVisible();
@@ -405,6 +409,27 @@ test("rm08: Back to stock through a restorer device that lingers after FINISH (t
   const dbg: string[] = await page.evaluate(() => (window as any).ferrite.debugLines());
   expect(dbg.some((l) => l.includes("rm08 wait for the bootloader: opened, then: answered as ours, then nothing"))).toBe(true);
   expect(await restoreAt(page)).toBeNull();
+  await expect(status(page)).toContainText("RM-08 on its stock firmware", { timeout: 30_000 });
+});
+
+test("rm08: Back to stock with stock V0.16's file (Intel HEX, its own icons), repacked for the bootloader", async ({ page }, info) => {
+  // Radtel's V0.16 (Dec 2026) ships the image as HEX text with the menu icons inside: Console packs it the old way,
+  // and the icons come from the file, not the backup (whose stock is another version)
+  await noBundledRestorer(page);
+  await open(page, "state-v016.json", "ferrite", "restore");
+  await page.getByRole("region", { name: "RM-08 back to stock" }).getByRole("button", { name: /Back to stock…$/ }).click();
+  await atStep(page, "restore", 0);
+  await restoreFiles(page, info, "rm08-v016", true, "stock-v016.binX");
+  const w = wiz(page);
+  await w.getByRole("button", { name: "Back to stock", exact: true }).click();
+  await expect(page.locator('[data-k="rm08-power"]')).toContainText("it starts the restorer", { timeout: 60_000 });
+  await atStep(page, "restore", 2, 240_000);
+  await expect(w.getByRole("region", { name: "Back on stock" })).toBeVisible();
+  expect(json("state-v016.restore.json")).toMatchObject({ errors: [], equal: true, cal_untouched: true });
+  const log = json("state-v016.rm08.json");
+  expect(log.map((x: { flashed?: string }) => x.flashed).filter(Boolean)).toEqual(["restorer", "stock"]);
+  // the flat image went over, not the HEX text: the fake's decoded image starts with the vectors, icons from the file
+  expect(log[log.length - 1].icons).toBe(Buffer.from("V016 icons here!").toString("hex"));
   await expect(status(page)).toContainText("RM-08 on its stock firmware", { timeout: 30_000 });
 });
 
@@ -545,6 +570,7 @@ test("rm08: an update file with nothing for the RM-08 is refused", async ({ page
   // straight to Install with a backup of this radio's (Ferrite's tools/rm08.py's), as an owner who has one
   await wiz(page).getByText("Already backed up this radio, or your own reader and restorer images").click();
   await wiz(page).getByLabel("RM-08 backup (.fbin)").first().setInputFiles({ ...file("rm08py.fbin"), mimeType: "application/zip" });
+  await wiz(page).getByLabel("I've read the warning").check();
   await nextStep(page);
   await atStep(page, "install", 3);
   const card = wiz(page);

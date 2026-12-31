@@ -132,6 +132,11 @@ impl ChannelStore for MemStore {
 }
 
 impl Data for MemStore {
+    /// BOOT-20.2: the scratch radio offers Boot screen's Picture whatever the real one holds: a radio without a picture
+    /// starts as with the logo (BOOT-20.1).
+    fn boot_picture(&self) -> bool {
+        true
+    }
     fn version(&self) -> u32 {
         self.version.get()
     }
@@ -353,6 +358,7 @@ impl RadioSide {
         let set = Box::leak(Box::new(Settings::DEFAULT));
         let alert = Box::leak(Box::new(AlertInfo::NONE));
         let mut app = App::new(set, alert);
+        app.has_picture = true; // as `MemStore::boot_picture` says at a tick
         while app.pop_cmd().is_some() {}
         RadioSide {
             app,

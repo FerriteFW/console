@@ -40,6 +40,7 @@
     <div class="what">
       <span class="name">
         <strong>{card.name}</strong>
+        {#if card.stage}<span class="tag stage" data-k="radio-stage">{card.stage}</span>{/if}
         {#if radioPick.known}<span class="tag on">{radio.model ? "Connected" : "Found on USB"}</span>{:else if card.soon}<span class="tag">Coming soon</span>{/if}
       </span>
       {#if card.soon}<span class="line" data-k="radio-soon">{card.soon}</span>{/if}
@@ -98,6 +99,10 @@
     border-radius: 999px;
     border: 1px solid var(--line);
     color: var(--sub);
+  }
+  .tag.stage {
+    border-color: var(--amber);
+    color: var(--amber);
   }
   .tag.on {
     border-color: var(--blue);

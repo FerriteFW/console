@@ -26,6 +26,8 @@ test("the radios: the RT-950 Pro, then the RM-08; the tester build's RM-08 has i
   assert.equal(radioCard("rm08"), RM08_CARD);
   assert.deepEqual(RM08_CARD.ways, ["usb", "bluetooth", "touch"]);
   assert.equal(RM08_CARD.soon, "");
+  assert.equal(RM08_CARD.stage, "Experimental");
+  assert.equal(radioCard("rt950")?.stage, undefined);
 });
 
 test("a release build's RM-08: locked, its coming-soon line, no ways, no other text", () => {

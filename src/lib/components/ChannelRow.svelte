@@ -77,6 +77,11 @@
     onstep(e.key === "ArrowUp" ? -1 : 1);
   }
 
+  // console#252: the zone list is filled only once its field is pressed or focused, before it opens: every zone in every
+  // row is 2 million options on a full radio, and crashed the tab. Until then it holds the channel's own zone.
+  let zonesIn = $state(false);
+  const ownZone = $derived(c.zone === null ? undefined : zones[c.zone]);
+
   const problem = $derived(checkChannel(c, zones.length));
   // CHAN-2, LINK-53: a marker for a channel with a position, the position in its title.
   const where = $derived(c.pos ? positionView(c.pos) : null);
@@ -167,10 +172,13 @@
       class="zone"
       value={c.zone === null ? "" : String(c.zone)}
       onchange={(e) => set("zone", e.currentTarget.value === "" ? null : Number(e.currentTarget.value))}
+      onpointerdown={() => (zonesIn = true)}
+      onfocus={() => (zonesIn = true)}
+      onblur={() => (zonesIn = false)}
       aria-label="Zone"
     >
       <option value="">none</option>
-      {#each zones as z (z.number)}<option value={String(z.number - 1)} disabled={c.zone !== z.number - 1 && channels.fullZones.has(z.number - 1)}
+      {#each zonesIn ? zones : ownZone ? [ownZone] : [] as z (z.number)}<option value={String(z.number - 1)} disabled={c.zone !== z.number - 1 && channels.fullZones.has(z.number - 1)}
             >{z.number} {z.name}{channels.fullZones.has(z.number - 1) ? " (full)" : ""}</option
           >{/each}
       {#if c.zone !== null && c.zone >= zones.length}<option value={String(c.zone)}>{c.zone + 1} (missing)</option>{/if}

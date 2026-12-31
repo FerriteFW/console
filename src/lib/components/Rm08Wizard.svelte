@@ -178,6 +178,19 @@
 
     {#if kind === "install"}
       {#if at === 0}
+        {#if !R.ferriteIn}
+          <div class="note warn-box" role="group" aria-label="Before you install" data-k="rm08-warning">
+            <p><strong>This is experimental.</strong> It may set your house on fire while chasing your cat.</p>
+            <p>We're (mostly) joking about that part. These are real:</p>
+            <ul class="notes">
+              <li><strong>It may stop working or freeze.</strong> You may have to switch it off and on, or put stock firmware back.</li>
+              <li><strong>Low power may not be low.</strong> On our RM-08 all three levels gave about 15 W on 70 cm, set that way at the factory. HF transmit has had little testing. Check yours with a power meter and a dummy load.</li>
+              <li><strong>Keep the backup Console makes.</strong> It's your way back to stock.</li>
+              <li><strong>Don't rely on it</strong> for emergencies, or anything else that matters.</li>
+            </ul>
+            <label class="tick"><input type="checkbox" checked={W.warned} onchange={(e) => W.warn(e.currentTarget.checked)} aria-label="I've read the warning" /> I've read this, and my cat has been warned.</label>
+          </div>
+        {/if}
         <h3>Your radio</h3>
         <ul class="notes">
           <li>Connect the RM-08's USB-C DATA port to this computer and keep it on a 13.8 V supply.</li>
@@ -279,7 +292,7 @@
             <label class="drop">
               <input type="file" accept=".fbin" hidden aria-label="RM-08 backup file" onchange={(e) => picked("backup", e)} />
               <span class="what">Your whole-chip backup (.fbin)</span>
-              <span class="for">The file Install saved before Ferrite went in: it puts back your channels, settings and stock's menu icons.</span>
+              <span class="for">The file Install saved before Ferrite went in: it puts back your channels and settings, and stock's menu icons when the stock file doesn't carry them (before V0.16).</span>
               <span data-k="rm08-restore-backup">{R.backup ? `${R.backup.name} (radio ID ${R.backup.uid})` : "Click to choose"}</span>
             </label>
             <label class="drop">

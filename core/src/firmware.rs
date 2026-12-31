@@ -179,10 +179,32 @@ fn find(hay: &[u8], needle: &[u8]) -> bool {
     hay.windows(needle.len()).any(|w| w == needle)
 }
 
-/// The version the image carries ("v0.1.0", ferrite-core's `VERSION`): the one `vN.N.N` in it. Its strings sit back
+/// What an image's version marker starts with (ferrite-core's `VERSION_MARK`, ferrite#518, from 0.9.20): the version
+/// ("v0.9.20") and a NUL follow.
+const VERSION_MARK: &[u8] = b"FERRITE-VERSION:";
+
+/// The version the image carries ("v0.1.0", ferrite-core's `VERSION`): its marker's ([`marked_version`]), else, for an
+/// older image or a marker that can't be read, the one its text shows ([`scanned_version`]).
+pub fn version(img: &[u8]) -> Option<String> {
+    marked_version(img).or_else(|| scanned_version(img))
+}
+
+/// The version in the image's one marker. None without a marker, with more than one, or when what follows isn't
+/// `vN.N.N` and a NUL.
+fn marked_version(img: &[u8]) -> Option<String> {
+    let mut at = img.windows(VERSION_MARK.len()).enumerate().filter(|(_, w)| *w == VERSION_MARK).map(|(i, _)| i);
+    let (Some(i), None) = (at.next(), at.next()) else { return None };
+    let text = &img[i + VERSION_MARK.len()..];
+    let text = std::str::from_utf8(&text[..text.iter().take(16).position(|&b| b == 0)?]).ok()?;
+    let parts: Vec<&str> = text.strip_prefix('v')?.split('.').collect();
+    let number = |p: &&str| (1..=3).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_digit());
+    (parts.len() == 3 && parts.iter().all(number)).then(|| text.to_string())
+}
+
+/// The one `vN.N.N` in an image without a marker. Its strings sit back
 /// to back with no separator ("...Matchesv0.1.0No answer..."), so what comes before and after is checked: text, a
 /// NUL or the image's edge. None when there is none, or more than one different.
-pub fn version(img: &[u8]) -> Option<String> {
+fn scanned_version(img: &[u8]) -> Option<String> {
     let digits = |from: usize| img[from..].iter().take_while(|b| b.is_ascii_digit()).count();
     let mut found: Option<String> = None;
     for i in 0..img.len() {
@@ -585,6 +607,34 @@ mod tests {
         assert_eq!(version(b"\0v1.2.3\0"), Some("v1.2.3".into()));
         // a Dec 9, 2026 main build's code read "\xbfv0.99.11\0" by chance: a code byte before it, not a version
         assert_eq!(version(b"MENU 0 9 9v0.9.11No ans\x12\xe0\x00\xbfv0.99.11\x00*u"), Some("v0.9.11".into()));
+    }
+
+    /// ferrite#518: the marker is read first, whatever the code and the text around it look like.
+    #[test]
+    fn version_marker_comes_first() {
+        let marked = |tail: &[u8]| [b"FERRITE-VERSION:", tail].concat();
+        assert_eq!(version(&marked(b"v0.9.20\0")), Some("v0.9.20".into()));
+        // text that would make the scan see two versions, and so none
+        let two = [&b"Matchesv0.99.11No answer\0"[..], &marked(b"v0.9.20\0\0\0"), b"v0.98.1 and so on"].concat();
+        assert_eq!(scanned_version(&two), None);
+        assert_eq!(version(&two), Some("v0.9.20".into()));
+        let mut img = image(5000);
+        img[0x7C0..0x7D8].copy_from_slice(&marked(b"v0.9.20\0"));
+        assert_eq!(check_file(&pack(&img)).version.as_deref(), Some("v0.9.20"), "over the text's v1.2.3");
+    }
+
+    /// ferrite#518: a marker that can't be read, or more than one, leaves it to the scan.
+    #[test]
+    fn a_bad_version_marker_falls_back_to_the_scan() {
+        let marked = |tail: &[u8]| [b"FERRITE-VERSION:", tail].concat();
+        for bad in [&b""[..], b"\0", b"v0.9.20", b"0.9.20\0", b"v0.9\0", b"v0.9.20.1\0", b"v0..20\0", b"v0.9.2000\0", b"v0.9.+2\0", b"v0.9.20\xff\0", b"\xff\xff\xff"] {
+            assert_eq!(marked_version(&marked(bad)), None, "{bad:?}");
+        }
+        let old = b" v0.9.19No answer";
+        assert_eq!(version(&[&marked(b"\xff\xff\0")[..], old].concat()), Some("v0.9.19".into()));
+        let twice = [marked(b"v0.9.20\0"), marked(b"v0.9.21\0")].concat();
+        assert_eq!(version(&twice), None, "two markers that differ: the scan sees both, so none");
+        assert_eq!(version(&[marked(b"v0.9.20\0"), marked(b"v0.9.20\0")].concat()), Some("v0.9.20".into()));
     }
 
     #[test]

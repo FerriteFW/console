@@ -46,13 +46,91 @@ pub fn crypt(buf: &[u8]) -> Vec<u8> {
     crypt_tail(buf, PLAIN_TAIL)
 }
 
+/// The RM-08's menu icons end here: 24 tiles of 58 x 58 RGB565 from 0x08080000. Stock V0.16 carries them in its
+/// own file; earlier stock files don't (the factory wrote them).
+pub const ICONS_END: u32 = 0x080A_76C0;
+
+/// A `.binX` in the form the bootloader takes. Stock V0.16 (Dec 2026) ships the image as Intel HEX text under the
+/// same XOR (Radtel's HidBootloader 1.1.0 reads the HEX on the PC); that becomes the flat image packed the old way
+/// (padded, encoded). Any other file is returned as it is. A HEX file starts with ':' (the first 2 KB are plain);
+/// an image can't, since its first byte is the low byte of an 8-byte-aligned stack address.
+pub fn normalize(file: &[u8]) -> Result<std::borrow::Cow<'_, [u8]>, String> {
+    if file.first() != Some(&b':') {
+        return Ok(std::borrow::Cow::Borrowed(file));
+    }
+    let img = from_hex(&crypt(file))?;
+    Ok(std::borrow::Cow::Owned(crypt(&pad(&img))))
+}
+
+/// Intel HEX (decoded) as a flat image from APP_BASE, gaps 0xFF, trailing 0xFF dropped. Every record's checksum is
+/// checked; nothing below APP_BASE or past the flash is allowed; anything after the end record is ignored. Works on
+/// bytes, so any input is refused rather than panicking.
+pub fn from_hex(text: &[u8]) -> Result<Vec<u8>, String> {
+    let (mut base, mut img, mut ended) = (0u32, Vec::<u8>::new(), false);
+    let nib = |c: u8| (c as char).to_digit(16).map(|d| d as u8);
+    for (n, line) in text.split(|c| *c == b'\r' || *c == b'\n').filter(|l| !l.is_empty()).enumerate() {
+        let bad = || format!("HEX: line {} isn't a valid record", n + 1);
+        let hex = line.strip_prefix(b":").ok_or_else(bad)?;
+        if hex.len() % 2 != 0 || hex.len() < 10 {
+            return Err(bad());
+        }
+        let b: Vec<u8> = hex.chunks(2).map(|p| Some(nib(p[0])? << 4 | nib(p[1])?)).collect::<Option<_>>().ok_or_else(bad)?;
+        let (len, addr, kind) = (b[0] as usize, u16::from_be_bytes([b[1], b[2]]) as u32, b[3]);
+        if b.len() != len + 5 || b.iter().fold(0u8, |s, x| s.wrapping_add(*x)) != 0 {
+            return Err(bad());
+        }
+        let data = &b[4..4 + len];
+        match kind {
+            0 => {
+                let at = base + addr;
+                if at < APP_BASE || at as u64 + len as u64 > FLASH_END as u64 {
+                    return Err(format!("HEX: data at {at:#010x}, outside the app area"));
+                }
+                let o = (at - APP_BASE) as usize;
+                if img.len() < o + len {
+                    img.resize(o + len, 0xFF);
+                }
+                img[o..o + len].copy_from_slice(data);
+            }
+            1 => {
+                ended = true;
+                break;
+            }
+            2 if len == 2 => base = (u16::from_be_bytes([data[0], data[1]]) as u32) << 4,
+            4 if len == 2 => base = (u16::from_be_bytes([data[0], data[1]]) as u32) << 16,
+            3 | 5 => {} // the start address: the vector table says it
+            _ => return Err(bad()),
+        }
+    }
+    if !ended {
+        return Err("HEX: no end record".into());
+    }
+    while img.last() == Some(&0xFF) {
+        img.pop();
+    }
+    if img.is_empty() {
+        return Err("HEX: no data".into());
+    }
+    Ok(img)
+}
+
 fn u32le(b: &[u8], at: usize) -> u32 {
     u32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]])
 }
 
-/// Why `data` (a `.binX` or its decoded image: the first 2 KB are plain in both) can't go to an RM-08; empty when
-/// it can (`tools/rm08.py` `image_problems`, what `flash` refuses).
+/// Why `data` (a `.binX`, old or HEX ([`normalize`]), or its decoded image: the first 2 KB are plain in both) can't
+/// go to an RM-08; empty when it can (`tools/rm08.py` `image_problems`, what `flash` refuses).
 pub fn problems(data: &[u8]) -> Vec<String> {
+    if data.starts_with(b"Rar!") || data.starts_with(b"PK\x03\x04") {
+        return vec!["an archive (.rar or .zip): unpack it and choose the .binX inside".into()];
+    }
+    match normalize(data) {
+        Ok(d) => problems_of(&d),
+        Err(e) => vec![e],
+    }
+}
+
+fn problems_of(data: &[u8]) -> Vec<String> {
     let mut bad = Vec::new();
     if data.len() <= ENC_START {
         return vec![format!("{} bytes: too short for an image", data.len())];
@@ -139,11 +217,12 @@ pub fn pack(raw: &[u8]) -> Result<Vec<u8>, Vec<String>> {
 
 /// The decoded image of a `.binX` (checked first).
 pub fn decode(binx: &[u8]) -> Result<Vec<u8>, Vec<String>> {
-    let bad = problems(binx);
+    let binx = normalize(binx).map_err(|e| vec![e])?;
+    let bad = problems_of(&binx);
     if !bad.is_empty() {
         return Err(bad);
     }
-    Ok(crypt(binx))
+    Ok(crypt(&binx))
 }
 
 /// The bootloader's packets: 56 bytes each, the last zero-padded (Radtel's flasher).
@@ -167,13 +246,25 @@ pub const MCU_BASE: u32 = 0x0800_0000;
 /// 128 KB of its app match the file's (the reader only wrote over the app's start). Returns the image from APP_BASE
 /// and what it holds, one note a line.
 pub fn stock_image(stock: &[u8], mcu: &[u8]) -> Result<(Vec<u8>, Vec<String>), String> {
-    let mut app = crypt(stock);
+    let stock = normalize(stock).map_err(|e| format!("the stock file isn't an RM-08 image: {e}"))?;
+    let mut app = crypt(&stock);
     while app.last() == Some(&0xFF) {
         app.pop();
     }
-    let bad = problems(&app);
+    let bad = problems_of(&app);
     if !bad.is_empty() {
         return Err(format!("the stock file isn't an RM-08 image: {}", bad.join("; ")));
+    }
+    if APP_BASE as usize + app.len() > STAGED_AT as usize {
+        // V0.16 and later carry the icons themselves (no earlier stock reaches 0x08080000): nothing from the backup
+        if APP_BASE as usize + app.len() > FLASH_END as usize {
+            return Err("the stock file runs past the end of the MCU's flash".into());
+        }
+        let notes = vec![
+            format!("stock app with its icons {APP_BASE:#010x}-{:#010x} ({} bytes, all from the stock file)", APP_BASE as usize + app.len() - 1, app.len()),
+            format!("bootloader {MCU_BASE:#010x}-{:#010x}: not in the file", APP_BASE - 1),
+        ];
+        return Ok((app, notes));
     }
     let need = (FLASH_END - MCU_BASE) as usize;
     if mcu.len() < need {
@@ -351,6 +442,106 @@ mod tests {
         let mut rt = app.clone();
         rt[0x3E0..0x3EC].copy_from_slice(b"RT-950      ");
         assert!(stock_image(&crypt(&pad(&rt)), &mcu).unwrap_err().contains("isn't an RM-08 image"));
+    }
+
+    /// `img` (from APP_BASE) as stock V0.16 ships it: Intel HEX lines of 16 bytes with extended-address records, the
+    /// end record, a few 0xFF after it, the whole file under the XOR.
+    fn v016_file(img: &[u8]) -> Vec<u8> {
+        let rec = |kind: u8, addr: u16, data: &[u8]| {
+            let mut b = vec![data.len() as u8, (addr >> 8) as u8, addr as u8, kind];
+            b.extend_from_slice(data);
+            b.push(b.iter().fold(0u8, |s, x| s.wrapping_sub(*x)));
+            format!(":{}\r\n", hex(&b).to_uppercase())
+        };
+        let mut t = String::new();
+        let mut seg = u32::MAX;
+        for (i, c) in img.chunks(16).enumerate() {
+            let at = APP_BASE + (i * 16) as u32;
+            if at >> 16 != seg {
+                seg = at >> 16;
+                t += &rec(4, 0, &(seg as u16).to_be_bytes());
+            }
+            t += &rec(0, at as u16, c);
+        }
+        t += &rec(5, 0, &(APP_BASE + 0x801).to_be_bytes());
+        t += ":00000001FF\r\n";
+        let mut f = t.into_bytes();
+        f.extend_from_slice(&[0xFF; 28]);
+        crypt(&f)
+    }
+
+    /// Stock V0.16's file (Intel HEX under the XOR) is taken like the old ones: checked, decoded, and repacked the
+    /// old way for the bootloader; a damaged or misplaced record is refused.
+    #[test]
+    fn hex_binx_v016() {
+        let img = test_image(0x1_0123);
+        let file = v016_file(&img);
+        assert_eq!(file[0], b':');
+        assert!(problems(&file).is_empty(), "{:?}", problems(&file));
+        assert_eq!(normalize(&file).unwrap().as_ref(), &crypt(&pad(&img))[..]);
+        assert_eq!(decode(&file).unwrap()[..img.len()], img[..]);
+        assert_eq!(crate::rm08install::image_kind(&file), "image");
+        let old = crypt(&pad(&img));
+        assert!(matches!(normalize(&old).unwrap(), std::borrow::Cow::Borrowed(_)), "an old file is left as it is");
+        let mut text = crypt(&file);
+        let at = text.windows(3).position(|w| w == b"\r\n:").unwrap() + 20; // inside the second record's data
+        text[at] = if text[at] == b'0' { b'1' } else { b'0' };
+        assert!(problems(&crypt(&text))[0].contains("isn't a valid record"));
+        let low = test_image(0x900);
+        let mut f = crypt(&v016_file(&low));
+        let s = String::from_utf8_lossy(&f).replace(":020000040800F2", ":020000040700F3");
+        f = s.into_bytes();
+        assert!(problems(&crypt(&f))[0].contains("outside the app area"));
+        assert!(problems(b"Rar!\x1a\x07\x01\x00 and the rest")[0].contains("unpack it"), "V0.16 comes as a .rar");
+        // the reviewer's input: a multi-byte character in a record is refused, not a panic
+        assert!(problems(b":0\xC3\xA9000000000\r\n:00000001FF")[0].contains("isn't a valid record"));
+        assert!(problems(b":zz\r\n:00000001FF")[0].contains("isn't a valid record"));
+        assert!(problems(b":00000001FF")[0].contains("no data"));
+        // LF only, a lowercase end record and an extended segment address (type 02) are all valid Intel HEX
+        let mut text = crypt(&file);
+        let end = text.windows(11).position(|w| w == b":00000001FF").unwrap();
+        text.truncate(end);
+        let lf: Vec<u8> = text.iter().copied().filter(|c| *c != b'\r').collect();
+        let mut v = lf.clone();
+        v.extend_from_slice(b":00000001ff\n");
+        assert_eq!(normalize(&crypt(&v)).unwrap().as_ref(), &old[..]);
+        let s2 = String::from_utf8(lf).unwrap().replacen(":020000040800F2", ":020000020800F4\n:020000040800F2", 1);
+        let mut v = s2.into_bytes();
+        v.extend_from_slice(b":00000001FF");
+        assert_eq!(normalize(&crypt(&v)).unwrap().as_ref(), &old[..]);
+    }
+
+    /// Stock V0.16 and later carry the menu icons, so the way back takes the whole image from the file, even with a
+    /// backup made on an older stock (whose app doesn't match).
+    #[test]
+    fn stock_v016_icons_from_the_file() {
+        let mut app = test_image((ICONS_END - APP_BASE) as usize + 0x900);
+        let icons = (0x0808_0000 - APP_BASE) as usize;
+        app[icons..icons + 1000].fill(0x42);
+        let mut mcu = vec![0xFFu8; (FLASH_END - MCU_BASE) as usize];
+        mcu[..0x4000].fill(0xB0);
+        mcu[0x4000..0x4000 + 0x3_0000].fill(0x33); // an older stock's app
+        let (img, notes) = stock_image(&v016_file(&app), &mcu).unwrap();
+        assert_eq!(img, app);
+        assert!(notes[0].contains("all from the stock file"));
+        let (bx, _) = stock_binx(&v016_file(&app), &mcu).unwrap();
+        assert_eq!(crypt(&bx)[..app.len()], app[..]);
+        assert!(problems(&bx).is_empty());
+    }
+
+    /// The stock V0.16 file (`RM08_BINX16`, unpacked from its rar) decodes to the image in ~/Code/rm08, icons
+    /// included, and makes the way back's file with no help from a backup's icons (never in the repository).
+    #[test]
+    fn stock_v016_when_present() {
+        let (Ok(enc), Ok(home)) = (std::env::var("RM08_BINX16"), std::env::var("HOME")) else { return };
+        let dec = std::path::Path::new(&home).join("Code/rm08/RM_08_V0.16_decoded.bin");
+        if let (Ok(d), Ok(e)) = (std::fs::read(dec), std::fs::read(enc)) {
+            assert!(problems(&e).is_empty(), "{:?}", problems(&e));
+            assert_eq!(decode(&e).unwrap()[..d.len()], d[..]);
+            let (img, notes) = stock_image(&e, &vec![0xFF; (FLASH_END - MCU_BASE) as usize]).unwrap();
+            assert_eq!(img, d);
+            assert!(notes[0].contains("all from the stock file"));
+        }
     }
 
     /// The stock V0.14 file decodes to the known image, where those files are (never in the repository).

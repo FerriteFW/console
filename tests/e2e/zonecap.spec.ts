@@ -60,6 +60,8 @@ test("a 300-channel import splits over two zones of 256 and 44; written, read ba
   expect(why).toContain(`Zone ${z1 + 1} Big list 1 is full (256 channels at most)`);
   await expect(page.locator(".banner").filter({ hasText: "is full (256 channels at most)" })).toBeVisible();
   expect(await state(page, (f) => f.channels.dirty.count as number)).toBe(0);
-  const option = page.getByRole("combobox", { name: "Zone", exact: true }).first().locator("option", { hasText: "Big list 1 (full)" });
+  const zone = page.getByRole("combobox", { name: "Zone", exact: true }).first();
+  await zone.focus(); // its list is filled then (console#252)
+  const option = zone.locator("option", { hasText: "Big list 1 (full)" });
   await expect(option).toHaveCount(1);
 });

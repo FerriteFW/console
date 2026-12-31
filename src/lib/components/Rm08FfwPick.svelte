@@ -21,6 +21,7 @@
     <button class="btn" disabled={!!R.running} onclick={() => input.click()}>Choose an update file (.ffw)…</button>
     <input bind:this={input} type="file" accept=".ffw,.FFW" hidden aria-label="Update file (.ffw)" onchange={picked} />
     <label class="sub opt"><input type="checkbox" checked={devOpts.allowUnsigned} onchange={(e) => { devOpts.allowUnsigned = (e.currentTarget as HTMLInputElement).checked; if (R.ffwPicked) R.setFfw(R.ffwPicked, R.ffwSource || "file"); }} aria-label="Allow unsigned files" /> Allow unsigned files (developer)</label>
+    <label class="sub opt"><input type="checkbox" bind:checked={devOpts.reloadAll} disabled={!!R.running} data-k="reload-all" /> Reload all of Ferrite's own data, not only what changed</label>
   </div>
   {#if s}
     <p class="sub" data-k="rm08-ffw-summary">

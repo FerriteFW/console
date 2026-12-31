@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { back, next, reach, shown, STEPS, type Facts } from "../../src/lib/rm08steps.ts";
 
 const none: Facts = {
+  warned: true,
   readerOk: false,
   backup: false,
   backupFromFile: false,
@@ -31,6 +32,15 @@ test("rm08 steps: install goes no further than what is done", () => {
   assert.equal(reach("install", f({ done: { install: true } })), 4);
   // a reload at Install with the backup gone: back at Back up
   assert.equal(shown("install", 3, f({ readerOk: true })), 1);
+});
+
+test("rm08 steps: install waits for its warning to be ticked", () => {
+  const ready = { readerOk: true, backup: true, backupFromFile: true, warned: false };
+  assert.equal(next("install", 0, f({ readerOk: true, warned: false })), null);
+  assert.equal(next("install", 0, f(ready)), null); // a backup from a file doesn't skip it
+  assert.equal(next("install", 0, f({ ...ready, warned: true })), 3);
+  assert.equal(shown("install", 3, f({ warned: false, ferriteIn: true })), 3); // a cut install is finished, not asked again
+  assert.equal(next("restore", 0, f({ restoreFiles: true, warned: false })), 1); // the way back to stock never waits
 });
 
 test("rm08 steps: a running job shows its own page", () => {
