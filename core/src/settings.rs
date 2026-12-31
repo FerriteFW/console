@@ -1522,7 +1522,7 @@ pub fn keep_radio_only(rec: &[u8], ex: &Extras, from: &[u8]) -> (Vec<u8>, Vec<St
 
 /// The settings that work on the RT-950 Pro and not on the RM-08 (a 13.8 V mobile, its light full or off): the RM-08
 /// greys them and its record only fills their bytes.
-const RT950_ONLY: [&[u8]; 5] = [&[7, 4, 2], &[7, 4, 5], &[7, 7, 1], &[7, 7, 2], &[7, 7, 3]];
+const RT950_ONLY: [&[u8]; 7] = [&[7, 4, 2], &[7, 4, 5], &[7, 4, 6], &[7, 4, 7], &[7, 7, 1], &[7, 7, 2], &[7, 7, 3]];
 /// The RM-08's Bluetooth settings (MENU 0 3 9, in the record's spare bytes): no row on the RT-950 Pro, so named here.
 const RM08_ONLY: [&str; 5] = ["0 3 9 3 Devices", "0 3 9 5 BT volume", "0 3 9 6 BT mic gain", "0 3 9 7 Use for", "0 3 9 8 Headset PTT"];
 /// XB-3.1: what the RM-08 makes of a crossband repeater on Mid.
@@ -1541,6 +1541,8 @@ pub fn moved(rec: &[u8], ex: &Extras, from: &[u8], from_ex: &Extras, whole: bool
         brightness: f.brightness,
         brightness_night: f.brightness_night,
         keypad_light: f.keypad_light,
+        dim: f.dim,
+        dim_off: f.dim_off,
         lpm: f.lpm,
         lpm_below: f.lpm_below,
         spare_tokens: f.spare_tokens,
@@ -1555,6 +1557,8 @@ pub fn moved(rec: &[u8], ex: &Extras, from: &[u8], from_ex: &Extras, whole: bool
     let differs = |p: &[u8]| match p {
         [7, 4, 2] => (s.brightness, s.brightness_night) != (f.brightness, f.brightness_night),
         [7, 4, 5] => s.keypad_light != f.keypad_light,
+        [7, 4, 6] => s.dim != f.dim,
+        [7, 4, 7] => s.dim_off != f.dim_off,
         [7, 7, 2] => s.lpm != f.lpm,
         [7, 7, 3] => s.lpm_below != f.lpm_below,
         _ => ex.get(BSAVE_ID).is_some() && ex.get(BSAVE_ID) != from_ex.get(BSAVE_ID),
@@ -1669,7 +1673,7 @@ mod tests {
         let mut mine_ex = ex0();
         mine_ex.insert(BSAVE_ID.into(), if rm08 { "Off" } else { "Level 3" }.into());
         // the other radio's file
-        let mut file = Settings { lpm: 0, lpm_below: if rm08 { 30 } else { 120 }, brightness: 9, brightness_night: 7, keypad_light: 0, ..d };
+        let mut file = Settings { lpm: 0, lpm_below: if rm08 { 30 } else { 120 }, brightness: 9, brightness_night: 7, keypad_light: 0, dim: true, dim_off: 1, ..d };
         (file.theme, file.mic_gain, file.leds, file.ptt_b) = (d.theme ^ 1, 11, 0, 1);
         file.xb.power = 1;
         if !rm08 {
@@ -1691,10 +1695,11 @@ mod tests {
         let s = settings_of(&m);
         assert_eq!((s.theme, s.mic_gain, s.leds, s.ptt_b), (file.theme, 11, 0, 1), "the rest is the file's");
         assert_eq!((s.lpm, s.lpm_below, s.brightness, s.brightness_night, s.keypad_light), (1, mine.lpm_below, 5, 2, 3));
+        assert_eq!((s.dim, s.dim_off), (mine.dim, mine.dim_off));
         assert_eq!(s.spare_tokens, mine.spare_tokens, "its own Bluetooth settings, the reserved byte too");
         assert_eq!((ex[BSAVE_ID].clone(), ex[WATCH_ID].as_str()), (mine_ex[BSAVE_ID].clone(), "A+B"));
         assert_eq!(s.xb.power, if rm08 { 0 } else { 1 }, "XB-3.1");
-        let shared = ["0 7 4 2 Brightness", "0 7 4 5 Key light", "0 7 7 1 Battery Save", "0 7 7 2 Low Power Mode", "0 7 7 3 Auto below"];
+        let shared = ["0 7 4 2 Brightness", "0 7 4 5 Key light", "0 7 4 6 Dim", "0 7 4 7 Dark after", "0 7 7 1 Battery Save", "0 7 7 2 Low Power Mode", "0 7 7 3 Auto below"];
         let want: Vec<&str> = if rm08 { shared.into_iter().chain([XB_LOW]).collect() } else { RM08_ONLY.into_iter().chain(shared).collect() };
         assert_eq!(left, want);
     }

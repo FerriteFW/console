@@ -118,7 +118,7 @@ async function write(page: Page, section: string, review: (d: Locator) => Promis
 
 const SHARED = { "0 7 1 1": "Daylight", "0 8 3 1": "10", "0 1 1": "A+B", "0 7 6": "Off", "0 8 1": "300 s", "0 9 1 4": "Off" };
 const RT950 = { "0 7 4 2": "4", "0 7 4 5": "Always", "0 7 7 1": "Level 2", "0 7 7 2": "Off", "0 7 7 3": "30 %" };
-const NAMES = ["0 7 4 2 Brightness", "0 7 4 5 Key light", "0 7 7 1 Battery Save", "0 7 7 2 Low Power Mode", "0 7 7 3 Auto below"];
+const NAMES = ["0 7 4 2 Brightness", "0 7 4 5 Key light", "0 7 4 6 Dim", "0 7 4 7 Dark after", "0 7 7 1 Battery Save", "0 7 7 2 Low Power Mode", "0 7 7 3 Auto below"];
 const BT = ["0 3 9 3 Devices", "0 3 9 5 BT volume", "0 3 9 6 BT mic gain", "0 3 9 7 Use for", "0 3 9 8 Headset PTT"];
 
 for (const [from, to] of [["RT-950 Pro", "RM-08"], ["RM-08", "RT-950 Pro"]] as const)
