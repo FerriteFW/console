@@ -100,7 +100,7 @@ export type Timing = {
   hold_for_long_ms: number;
 };
 export type Protocol = {
-  msg: Record<"HELLO" | "INFO" | "AUTH" | "READ" | "WRITE" | "DELETE" | "BEGIN" | "END" | "SLOT" | "BAUD" | "REBOOT" | "KEY" | "CMD" | "MORE" | "UI" | "READ_MANY" | "WRITE_MANY" | "USED" | "LOG_READ" | "SUBSCRIBE" | "EVENT" | "HEARD" | "MSGS" | "MSG_SEND" | "MSG_STOP" | "MSG_DELETE" | "MSG_READ" | "AUDIO" | "AUDIO_DATA" | "DATA_READ" | "DATA_WRITE" | "CLOCK" | "STATE" | "TUNE" | "BEACON" | "SSB_WRITE", number>;
+  msg: Record<"HELLO" | "INFO" | "AUTH" | "READ" | "WRITE" | "DELETE" | "BEGIN" | "END" | "SLOT" | "BAUD" | "REBOOT" | "KEY" | "CMD" | "MORE" | "UI" | "READ_MANY" | "WRITE_MANY" | "USED" | "LOG_READ" | "SUBSCRIBE" | "EVENT" | "HEARD" | "MSGS" | "MSG_SEND" | "MSG_STOP" | "MSG_DELETE" | "MSG_READ" | "AUDIO" | "AUDIO_DATA" | "DATA_READ" | "DATA_WRITE" | "CLOCK" | "STATE" | "TUNE" | "BEACON" | "SSB_WRITE" | "ACARS", number>;
   /** LINK-59: `DATA_READ`'s ops and its most bytes, and the erase unit. */
   data: { READ: number; CRC: number; READ_MAX: number; SECTOR: number };
   what: Record<"SETTINGS" | "CHANNEL" | "ZONE" | "PRESET" | "APRS" | "POSITION" | "QUICK" | "WAYPOINT" | "DTMF" | "PRESET_SKIPS" | "SAT" | "SAT_INFO" | "RADIO" | "ACARS_OWN" | "PAGER_NAME" | "LIST_HASH", number>;
@@ -115,7 +115,7 @@ export type Protocol = {
   waypointAdd: number;
   /** LINK-63: WRITE_MANY of `what::SAT` with length 0 at this index clears every satellite. */
   satAll: number;
-  event: Record<"SUB_HEARD" | "SUB_MSGS" | "SUB_UI" | "SUB_LOG" | "SUB_STATE" | "SUB_LISTS" | "LISTS" | "STATE" | "LOG" | "HEARD" | "MSG" | "MSG_STATE" | "UI" | "QUIET_MS" | "DICT", number>;
+  event: Record<"SUB_HEARD" | "SUB_MSGS" | "SUB_UI" | "SUB_LOG" | "SUB_STATE" | "SUB_LISTS" | "SUB_ACARS" | "ACARS" | "LISTS" | "STATE" | "LOG" | "HEARD" | "MSG" | "MSG_STATE" | "UI" | "QUIET_MS" | "DICT", number>;
   knobMax: number;
   keys: string[];
   /** The RM-08's own keys (front panel MENU, EXIT, the knob's push, BAND, "—"; the mic's APRS): codes 27-32. */
@@ -926,6 +926,41 @@ export type FfwFile = rt950.FfwFile;
 /** ACARS-6.1: an airline table's header (16 bytes: the radio's, or `FfwFile.airlines(csv).head(16)`), or null. */
 export type AirlineTable = { rows: number; crc: number; rows_at: number; rows_len: number };
 export const airlinesHeader = (h: Uint8Array): AirlineTable | null => JSON.parse(wasm.airlines_header(h));
+/** LINK-77: `ACARS`'s header (core/src/acars.rs): listening now, the frequency (Hz), the messages held, the list's version. */
+export type AcarsHead = { listening: boolean; hz: number; count: number; version: number };
+/** LINK-77: one ACARS message (core/src/acars.rs `Message`) and the text one answer carries. */
+export type AcarsMessage = {
+  ago_s: number;
+  crc_ok: boolean;
+  up: boolean;
+  cut: boolean;
+  gaps: boolean;
+  data: boolean;
+  label: string;
+  tag: string;
+  meaning: string;
+  kind: string;
+  mode: string;
+  block: string;
+  blocks: number;
+  repeats: number;
+  parity: number;
+  hz: number;
+  reg: string;
+  flight: string;
+  msgno: string;
+  airline: string;
+  text_len: number;
+  text: string;
+};
+/** An `ACARS` answer's header (or event kind 8's payload after the kind), or null when short. */
+export const acarsHead = (b: Uint8Array): AcarsHead | null => JSON.parse(wasm.acars_head(b));
+/** An `ACARS` answer with an index: its message, or null when short. */
+export const acarsMessage = (b: Uint8Array): AcarsMessage | null => JSON.parse(wasm.acars_message(b));
+/** The `ACARS` request: the header alone, or message `index` (0 the newest) and its text from `offset`. */
+export const acarsRequest = (index?: number, offset = 0): Uint8Array => wasm.acars_request(index, offset);
+/** ACARS-6.1: the airline list's CSV as IATA code -> name. */
+export const acarsAirlines = (csv: string): Record<string, string> => JSON.parse(wasm.acars_airlines(csv));
 /** A checked update file (`FfwFile.summary()`): the radio's plan (its build, kind, layout, MCU image, parts and
  *  language pack), then every radio in the file (format 2, UPD-32) and the files they share. */
 export type FfwSummary = {

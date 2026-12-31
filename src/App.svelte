@@ -51,6 +51,7 @@
   import Pictures from "./lib/pages/Pictures.svelte";
   import Pager from "./lib/pages/Pager.svelte";
   import PagerNames from "./lib/pages/PagerNames.svelte";
+  import Acars from "./lib/pages/Acars.svelte";
   import { satellites } from "./lib/satellites.svelte";
   import { lists } from "./lib/lists.svelte";
   import { loadCore, P, RM08, RT950 } from "./lib/core";
@@ -59,6 +60,7 @@
   import { aprsSettings } from "./lib/aprsSettings.svelte";
   import { contacts } from "./lib/contacts.svelte";
   import { activity } from "./lib/activity.svelte";
+  import { acarsList } from "./lib/acarsList.svelte";
   import { route } from "./lib/route.svelte";
 
   // The sidebar: the jobs first, then More. A section with `tabs` covers several pages, shown as tabs above them
@@ -90,13 +92,14 @@
         { id: "aprs-settings", name: "Settings" },
       ],
     },
-    // The radio's decoders, a tab each (ACARS, SAME and DSC to come).
+    // The radio's decoders, a tab each (SAME and DSC to come).
     {
       id: "decoders",
       name: "Decoders",
       tabs: [
         { id: "decoders-pager", name: "Pager" },
         { id: "decoders-pager-names", name: "Pager names" },
+        { id: "decoders-acars", name: "ACARS" },
       ],
     },
     { id: "satellites", name: "Satellites" },
@@ -172,7 +175,7 @@
   // ?demo connects the demo radio at once; ?demo&press=MENU,DOWN then presses keys (NAME:long for a long one), one
   // every 300 ms: for trying the UI and for scripted checks. window.ferrite is the same for browser automation.
   const params = new URLSearchParams(location.search);
-  (window as unknown as { ferrite: unknown }).ferrite = { ...(RM08_BUILD ? { rm08panel, rm08install } : {}), radio, radioPick, channels, library, settings, firmware, install, aprs, aprsSettings, activity, contacts, lists, migrate, satellites, debugLines, devOpts };
+  (window as unknown as { ferrite: unknown }).ferrite = { ...(RM08_BUILD ? { rm08panel, rm08install } : {}), radio, radioPick, channels, library, settings, firmware, install, aprs, aprsSettings, activity, acarsList, contacts, lists, migrate, satellites, debugLines, devOpts };
   /** The sidebar's "N unwritten": the edits each section holds that aren't on the radio yet. */
   const unwritten = (id: string) =>
     id === "channels" ? channels.pending : id === "settings" ? settings.pending + lists.dtmf.pending : id === "aprs" ? aprsSettings.pending + (contacts.pending?.list.length ?? 0) + lists.quick.pending + lists.waypoints.pending : id === "decoders" ? lists.pager.pending : id === "satellites" ? (satellites.pending?.part.satellites.length ?? 0) : 0;
@@ -308,6 +311,8 @@
         <Pager />
       {:else if page === "decoders-pager-names"}
         <PagerNames />
+      {:else if page === "decoders-acars"}
+        <Acars />
       {/if}
     </main>
   </div>

@@ -4,6 +4,7 @@
 import {
   P,
   Session,
+  acarsRequest,
   authPayload,
   baudPayload,
   helloPayload,
@@ -44,7 +45,7 @@ const msgName = (ty: number) => Object.entries(P.msg).find(([, v]) => v === ty)?
  *  many records follow, before any has gone). */
 const twiceOk = (ty: number, payload: Uint8Array) =>
   (ty !== P.msg.CLOCK || payload.length === 0) && // a CLOCK that sets the time goes once: again, it would be late
-  [P.msg.INFO, P.msg.UI, P.msg.STATE, P.msg.READ, P.msg.READ_MANY, P.msg.USED, P.msg.BEGIN, P.msg.LOG_READ, P.msg.HEARD, P.msg.MSGS, P.msg.CLOCK, P.msg.SUBSCRIBE, P.msg.DATA_READ].includes(ty);
+  [P.msg.INFO, P.msg.UI, P.msg.STATE, P.msg.READ, P.msg.READ_MANY, P.msg.USED, P.msg.BEGIN, P.msg.LOG_READ, P.msg.HEARD, P.msg.MSGS, P.msg.CLOCK, P.msg.SUBSCRIBE, P.msg.DATA_READ, P.msg.ACARS].includes(ty);
 /** Asked every few hundred ms while Live View runs: logged only when they fail. */
 const quiet = (ty: number) => ty === P.msg.UI || ty === P.msg.STATE;
 
@@ -1037,6 +1038,12 @@ export class Link {
       if (at >= end) return out;
       throw new StreamGap([]);
     });
+  }
+
+  /** LINK-77: `ACARS`: the header alone, or message `index` (0 the newest) and its text from `offset`; the answer's
+   *  bytes (core/src/acars.rs reads them). Firmware before 0.9.15 answers `unknown type`. */
+  acars(index?: number, offset = 0): Promise<Uint8Array> {
+    return this.ok(P.msg.ACARS, acarsRequest(index, offset));
   }
 
   /** LINK-46: SUBSCRIBE (mask 0 ends it); `renew` keeps it as it is (a keepalive). The dictionary version. */
