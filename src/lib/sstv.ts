@@ -1,7 +1,8 @@
 // SSTV pictures on the radio (ferrite manual chapter 27a, SSTV-4, decisions 403, 404 and 558): four slots in the SPI
 // flash, past the stock bootloader's fonts (0x0E0000-0x15CFFF, never written), each a 64-byte header and 320 x 256
 // pixels in RGB565. Slots 0 and 1 hold the pictures to send (Console writes them), 2 and 3 received ones. Pure: the slots' addresses, the header both ways, the pixels both ways, the cover crop, and
-// the raw writes (`DATA_WRITE` ERASE and PROGRAM, LINK-60) that put a picture in a slot.
+// the raw writes (`DATA_WRITE` ERASE and PROGRAM, LINK-60) that put a picture in a slot, and the link they may go over.
+import { atLeast } from "./version.ts";
 
 export const BASE = 0x15d000;
 export const SLOT_SIZE = 0x29000;
@@ -30,6 +31,33 @@ export const PICTURES_FROM = "0.9.6";
 /** The first Ferrite with two slots to send (decision 558): an older one takes slot 1 for received pictures and
  *  erases it ahead of the next, so Console writes slot 1 only to this or newer. */
 export const TWO_SEND_FROM = "0.9.12";
+/** The first Ferrite that takes a picture to send over Bluetooth (LINK-60, decision 642): there `DATA_WRITE` from
+ *  Bluetooth is accepted wholly inside send slot 0 or 1 and refused everywhere else. An older one refuses every raw
+ *  write from Bluetooth, so Console writes pictures to it over the cable only. */
+export const BLE_WRITE_FROM = "0.9.21";
+
+/** Whether a radio on `firmware` takes a picture write over this link: the cable (or the RM-08's USB) always,
+ *  Bluetooth from [`BLE_WRITE_FROM`]. */
+export const writesOver = (firmware: string, wired: boolean) => wired || atLeast(firmware, BLE_WRITE_FROM);
+
+/** Seconds per raw write before any are timed: Bluetooth about 0.2 (a small request and answer take about
+ *  0.15 s at 115200, plus a 78-byte frame up at about 0.8 KB/s: docs research ble-speed), the cable about 0.06. */
+const OP_SECONDS = { ble: 0.2, cable: 0.06 };
+/** Writes timed before the estimate follows the measured rate instead of the guess. */
+const TIMED_FROM = 20;
+
+/** Seconds left for a write `done` of `total` raw writes in, `elapsedMs` since it started: the measured rate once
+ *  [`TIMED_FROM`] writes are in, else the link's usual one. */
+export function secondsLeft(done: number, total: number, elapsedMs: number, wired: boolean): number {
+  const per = done >= TIMED_FROM ? elapsedMs / 1000 / done : wired ? OP_SECONDS.cable : OP_SECONDS.ble;
+  return Math.max(0, total - done) * per;
+}
+
+/** The time left as the status line says it: "about 8 min left", "about 40 s left" (to 5 s, at least 5). */
+export function timeLeft(s: number): string {
+  if (s >= 90) return `about ${Math.round(s / 60)} min left`;
+  return `about ${Math.max(5, Math.round(s / 5) * 5)} s left`;
+}
 
 export const slotAddr = (k: number) => BASE + k * SLOT_SIZE;
 export const pixelsAddr = (k: number) => slotAddr(k) + PIXELS_AT;

@@ -1,12 +1,12 @@
 // SSTV pictures (ferrite manual chapter 27a, SSTV-4): the radio's four picture slots read raw (`DATA_READ`, LINK-59,
-// either link) and a picture to send written into slot 0 or 1 (`DATA_WRITE`, LINK-60: the cable only), each checked
-// by its CRC. The slots' format and the write's order: sstv.ts.
+// either link) and a picture to send written into slot 0 or 1 (`DATA_WRITE`, LINK-60: the cable, or Bluetooth from
+// Ferrite 0.9.21, decision 642), each checked by its CRC. The slots' format and the write's order: sstv.ts.
 import { P } from "./core";
 import type { Link } from "./link";
 import { radio } from "./radio.svelte";
 import { atLeast } from "./version";
 import { crc32 } from "./zip";
-import { decodeHeader, decodeSlotHeader, H, HEADER_LEN, pixelsAddr, RECEIVING, ROW, SLOTS, slotAddr, writePlan, sendHeader, PICTURES_FROM, TWO_SEND_FROM, type Header } from "./sstv";
+import { decodeHeader, decodeSlotHeader, H, HEADER_LEN, pixelsAddr, RECEIVING, ROW, SLOTS, slotAddr, writePlan, sendHeader, writesOver, PICTURES_FROM, TWO_SEND_FROM, type Header } from "./sstv";
 
 export type Slot = { k: number; header: Header | null; px: Uint8Array | null; rows: number };
 
@@ -19,6 +19,9 @@ export const canWrite = () => atLeast(radio.hello?.firmware ?? "", PICTURES_FROM
 /** Whether the connected radio takes a picture to send in slot `k`: slot 1 from 0.9.12 (decision 558). */
 export const canWriteSlot = (k: number) => canWrite() && (k === 0 || atLeast(radio.hello?.firmware ?? "", TWO_SEND_FROM));
 
+/** Whether the connected radio takes a picture write over this link: the cable always, Bluetooth from 0.9.21. */
+export const canWriteHere = () => writesOver(radio.hello?.firmware ?? "", radio.wired);
+
 class Pictures {
   slots = $state.raw<Slot[] | null>(null);
   busy = $state("");
@@ -27,6 +30,8 @@ class Pictures {
   /** Done and all, for the progress bar. */
   done = $state(0);
   total = $state(0);
+  /** When the write going on started (ms, `Date.now()`), for the time left; 0 while reading or idle. */
+  started = $state(0);
   /** The pictures read, by slot, with the header bytes they were read under: unchanged ones aren't read again. */
   private kept = new Map<number, { key: string; px: Uint8Array }>();
   private keptFor: Link | null = null;
@@ -108,7 +113,7 @@ class Pictures {
       this.error = `A second picture to send needs Ferrite ${TWO_SEND_FROM} or newer.`;
       return;
     }
-    if (!radio.wired) {
+    if (!canWriteHere()) {
       this.error = "Pictures are written over a cable only, not Bluetooth: connect the radio by its cable.";
       return;
     }
@@ -117,6 +122,7 @@ class Pictures {
     radio.busy = this.busy = `Writing picture ${k + 1}`;
     this.total = body.length + header.length;
     this.done = 0;
+    this.started = Date.now();
     try {
       for (const op of body) {
         await link.data(P.msg.DATA_WRITE, op.payload);
@@ -138,6 +144,7 @@ class Pictures {
       this.error = `The picture didn't write: ${(e as Error).message}`;
     } finally {
       radio.busy = this.busy = "";
+      this.started = 0;
     }
   }
 }
