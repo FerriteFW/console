@@ -28,11 +28,14 @@ if (!KEY) fail("bundle: Ferrite's release key not found in core/src/signature.rs
 const pub = publicKey(KEY);
 const check = (data, minisig) => checkSig(data, minisig, pub);
 
-const unsigned = ["reader", "restorer"].filter((k) => !m[k]?.minisig);
+// The RM-08's reader and restorer (BACKUP-16) go with it: a release that has the RM-08 has all four, signed.
+const rm08 = (m.ferrite?.models ?? []).includes("rm08") || !!m.rm08_reader || !!m.rm08_restorer;
+const images = ["reader", "restorer", ...(rm08 ? ["rm08_reader", "rm08_restorer"] : [])];
+const unsigned = images.filter((k) => !m[k]?.minisig);
 if (unsigned.length) fail(`bundle: not signed: ${unsigned.join(", ")}. Give FIRMWARE= the CI release's files, or UNSIGNED=1 for a local test build.`);
 const version = m.ferrite?.version; // "v0.9.11"
 const bad = [];
-for (const k of ["reader", "restorer"]) {
+for (const k of images) {
   const e = m[k];
   const data = readFileSync(join(dir, e.file));
   if (createHash("sha256").update(data).digest("hex") !== e.sha256) bad.push(`${e.file}: not the file the manifest lists`);
