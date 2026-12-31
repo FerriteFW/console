@@ -1514,8 +1514,66 @@ pub fn keep_radio_only(rec: &[u8], ex: &Extras, from: &[u8]) -> (Vec<u8>, Vec<St
         spare_lock: f.spare_lock,
         ..s
     });
-    let names = if kept == rec { Vec::new() } else { diff(rec, ex, &kept, ex).into_iter().map(|c| format!("{} {}", c.path, c.name).trim().to_string()).collect() };
+    // the spare bytes are no setting: "Other settings" isn't a name for the owner
+    let named = |c: &Change| c.id != "other";
+    let names = if kept == rec { Vec::new() } else { diff(rec, ex, &kept, ex).into_iter().filter(named).map(|c| format!("{} {}", c.path, c.name).trim().to_string()).collect() };
     (kept, names)
+}
+
+/// The settings that work on the RT-950 Pro and not on the RM-08 (a 13.8 V mobile, its light full or off): the RM-08
+/// greys them and its record only fills their bytes.
+const RT950_ONLY: [&[u8]; 7] = [&[7, 4, 2], &[7, 4, 5], &[7, 4, 6], &[7, 4, 7], &[7, 7, 1], &[7, 7, 2], &[7, 7, 3]];
+/// The RM-08's Bluetooth settings (MENU 0 3 9, in the record's spare bytes): no row on the RT-950 Pro, so named here.
+const RM08_ONLY: [&str; 5] = ["0 3 9 3 Devices", "0 3 9 5 BT volume", "0 3 9 6 BT mic gain", "0 3 9 7 Use for", "0 3 9 8 Headset PTT"];
+/// XB-3.1: what the RM-08 makes of a crossband repeater on Mid.
+const XB_LOW: &str = "Crossband repeater power (Low: this radio repeats on Low only)";
+
+/// `rec` and `ex` from the other radio Ferrite runs on (an RT-950 Pro's settings for an RM-08, or the other way), as
+/// this one can hold them: what only one of the two has stays as this radio has it (`from`, `from_ex`), and the
+/// crossband repeater's power stays inside this radio's. With them, by menu name, what doesn't carry over: all of it
+/// for a `whole` file, for a table of edits only what the edits would have changed.
+pub fn moved(rec: &[u8], ex: &Extras, from: &[u8], from_ex: &Extras, whole: bool) -> (Vec<u8>, Extras, Vec<String>) {
+    use ferrite_core::model::{MODEL, XB_TOP_POWER};
+    let (s, f) = (settings_of(rec), settings_of(from));
+    let mut xb = s.xb;
+    xb.power = xb.power.min(XB_TOP_POWER);
+    let out = Settings {
+        brightness: f.brightness,
+        brightness_night: f.brightness_night,
+        keypad_light: f.keypad_light,
+        dim: f.dim,
+        dim_off: f.dim_off,
+        lpm: f.lpm,
+        lpm_below: f.lpm_below,
+        spare_tokens: f.spare_tokens,
+        xb,
+        ..s
+    };
+    let mut out_ex = ex.clone();
+    match from_ex.get(BSAVE_ID) {
+        Some(v) => out_ex.insert(BSAVE_ID.into(), v.clone()),
+        None => out_ex.remove(BSAVE_ID),
+    };
+    let differs = |p: &[u8]| match p {
+        [7, 4, 2] => (s.brightness, s.brightness_night) != (f.brightness, f.brightness_night),
+        [7, 4, 5] => s.keypad_light != f.keypad_light,
+        [7, 4, 6] => s.dim != f.dim,
+        [7, 4, 7] => s.dim_off != f.dim_off,
+        [7, 7, 2] => s.lpm != f.lpm,
+        [7, 7, 3] => s.lpm_below != f.lpm_below,
+        _ => ex.get(BSAVE_ID).is_some() && ex.get(BSAVE_ID) != from_ex.get(BSAVE_ID),
+    };
+    let mut left: Vec<String> = Vec::new();
+    if whole && MODEL.id == crate::model::RT950 {
+        left.extend(RM08_ONLY.map(String::from));
+    }
+    left.extend(
+        RT950_ONLY.iter().filter(|p| whole || differs(p)).map(|p| format!("{} {}", path_text(p), path_name(p).unwrap_or_default())),
+    );
+    if out.xb.power != s.xb.power {
+        left.push(XB_LOW.into());
+    }
+    (record_of(&out), out_ex, left)
 }
 
 /// The `.ferrite` codeplug's settings.json: the backup without the PIN lock (its record fields cleared, its menu
@@ -1596,6 +1654,88 @@ mod tests {
         assert!(names.iter().any(|n| n.ends_with("Region")), "{names:?}");
         assert!(names.iter().any(|n| n.ends_with("Extend TX")), "{names:?}");
         assert_eq!(keep_radio_only(&base, &e, &base), (base.clone(), Vec::new()), "nothing to keep: nothing named");
+    }
+
+    /// An RT-950 Pro's settings on an RM-08 and an RM-08's on an RT-950 Pro (each radio's core runs this: `npm test`
+    /// and `npm run test:rm08`). As the file has them the write is refused whole (0 7 7 3 Auto below is a percentage on
+    /// one and volts on the other); moved, it goes, with what the other radio lacks named and left alone.
+    #[test]
+    fn settings_from_the_other_radio() {
+        use ferrite_core::model::MODEL;
+        let rm08 = MODEL.id == crate::model::RM08;
+        let d = Settings::DEFAULT;
+        // this radio's own
+        let mut mine = Settings { region: 2, lpm: 1, brightness: 5, brightness_night: 2, keypad_light: 3, spare_tokens: [0; 30], ..d };
+        if rm08 {
+            mine.spare_tokens[0] = 2; // BT volume 2
+            mine.spare_tokens[29] = 1; // reserved: an old test build's
+        }
+        let mut mine_ex = ex0();
+        mine_ex.insert(BSAVE_ID.into(), if rm08 { "Off" } else { "Level 3" }.into());
+        // the other radio's file
+        let mut file = Settings { lpm: 0, lpm_below: if rm08 { 30 } else { 120 }, brightness: 9, brightness_night: 7, keypad_light: 0, dim: true, dim_off: 1, ..d };
+        (file.theme, file.mic_gain, file.leds, file.ptt_b) = (d.theme ^ 1, 11, 0, 1);
+        file.xb.power = 1;
+        if !rm08 {
+            file.spare_tokens[0] = 4;
+            file.spare_tokens[29] = 1;
+        }
+        let mut file_ex = ex0();
+        file_ex.insert(BSAVE_ID.into(), if rm08 { "Level 2" } else { "Off" }.into());
+        file_ex.insert(WATCH_ID.into(), "A+B".into());
+        let (base, rec) = (record_of(&mine), record_of(&file));
+        let as_is = super::plan(&base, &mine_ex, &keep_radio_only(&rec, &file_ex, &base).0, &file_ex);
+        assert!(as_is.problems.iter().any(|p| p.error.contains("0 7 7 3 Auto below")), "{:?}", as_is.problems);
+
+        let (m, ex, left) = moved(&rec, &file_ex, &base, &mine_ex, true);
+        let (m, radio_only) = keep_radio_only(&m, &ex, &base);
+        let p = super::plan(&base, &mine_ex, &m, &ex);
+        assert!(p.problems.is_empty(), "{:?}", p.problems);
+        assert!(radio_only.len() == 1 && radio_only[0].ends_with(" Region"), "no Bluetooth, no \"Other settings\": {radio_only:?}");
+        let s = settings_of(&m);
+        assert_eq!((s.theme, s.mic_gain, s.leds, s.ptt_b), (file.theme, 11, 0, 1), "the rest is the file's");
+        assert_eq!((s.lpm, s.lpm_below, s.brightness, s.brightness_night, s.keypad_light), (1, mine.lpm_below, 5, 2, 3));
+        assert_eq!((s.dim, s.dim_off), (mine.dim, mine.dim_off));
+        assert_eq!(s.spare_tokens, mine.spare_tokens, "its own Bluetooth settings, the reserved byte too");
+        assert_eq!((ex[BSAVE_ID].clone(), ex[WATCH_ID].as_str()), (mine_ex[BSAVE_ID].clone(), "A+B"));
+        assert_eq!(s.xb.power, if rm08 { 0 } else { 1 }, "XB-3.1");
+        let shared = ["0 7 4 2 Brightness", "0 7 4 5 Key light", "0 7 4 6 Dim", "0 7 4 7 Dark after", "0 7 7 1 Battery Save", "0 7 7 2 Low Power Mode", "0 7 7 3 Auto below"];
+        let want: Vec<&str> = if rm08 { shared.into_iter().chain([XB_LOW]).collect() } else { RM08_ONLY.into_iter().chain(shared).collect() };
+        assert_eq!(left, want);
+    }
+
+    /// A table of edits (read from one radio, written to the other): only the edits that don't carry over are named.
+    #[test]
+    fn edits_for_the_other_radio() {
+        let fresh = record_of(&Settings::DEFAULT);
+        let e = ex0();
+        let theme = record_of(&Settings { theme: 1, ..Settings::DEFAULT });
+        assert_eq!(moved(&theme, &e, &fresh, &e, false), (theme.clone(), e.clone(), Vec::new()));
+        let light = record_of(&Settings { theme: 1, keypad_light: 3, ..Settings::DEFAULT });
+        assert_eq!(moved(&light, &e, &fresh, &e, false), (theme, e, vec!["0 7 4 5 Key light".to_string()]));
+    }
+
+    /// The names of what one radio lacks follow Ferrite's menu: on the RM-08 each of the RT-950 Pro's is greyed or
+    /// refused there and nothing else is, and MENU 0 3 9's settings are the ones named.
+    #[cfg(feature = "radio-rm08")]
+    #[test]
+    fn the_other_radios_settings_are_all_named() {
+        // a region with SAME (WX-3) and Dim on (0 7 4 7): greyed without them on either radio
+        let v = super::view(&record_of(&Settings { region: 1, dim: true, ..Settings::DEFAULT }), &ex0());
+        let rows: Vec<&Item> = v.groups.iter().flat_map(|g| &g.items).collect();
+        for i in &rows {
+            let p = parse_path(&i.id);
+            let known = p.as_ref().is_some_and(|p| RT950_ONLY.contains(&&p[..]));
+            // a knob that doesn't move it (greyed on the menu), or a note that it's another radio's
+            // (0 8 8's voice filters want a transmit build, which this scratch radio isn't: the same on both radios)
+            let dead = i.kind != Kind::Text && i.note != RADIO_ONLY && i.choices.len() < 2 && !i.id.starts_with("0 8 8 ");
+            assert!(known || p.is_none() || !dead, "{} {}: not on the RM-08, and not named", i.id, i.name);
+        }
+        let bt: Vec<String> = leaves().into_iter().filter(|(p, ..)| p.starts_with(&[3, 9])).map(|(p, n, ..)| format!("{} {n}", path_text(&p))).collect();
+        assert!(RM08_ONLY.iter().all(|n| bt.contains(&n.to_string())), "{bt:?}");
+        for i in rows.iter().filter(|i| i.id.starts_with("0 3 9 ") && i.id != "0 3 9 1") {
+            assert!(RM08_ONLY.contains(&format!("{} {}", i.id, i.name).as_str()), "{} {}", i.id, i.name);
+        }
     }
 
     /// LINK-21.1 (console#80): the home channel and the FM radio's frequency (no menu item) changed on the radio

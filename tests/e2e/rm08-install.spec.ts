@@ -431,6 +431,11 @@ test("rm08: Back to stock with stock V0.16's file (Intel HEX, its own icons), re
   // the flat image went over, not the HEX text: the fake's decoded image starts with the vectors, icons from the file
   expect(log[log.length - 1].icons).toBe(Buffer.from("V016 icons here!").toString("hex"));
   await expect(status(page)).toContainText("RM-08 on its stock firmware", { timeout: 30_000 });
+  // BACKUP-16: the backup that went back isn't one of the stock on the radio now: Install takes a fresh one
+  await w.getByRole("button", { name: "Close", exact: true }).last().click();
+  await page.evaluate(() => (location.hash = "#/install"));
+  await page.getByRole("region", { name: "RM-08 install" }).getByRole("button", { name: "Start install…" }).click({ timeout: 10_000 });
+  await expect(w.getByText("rm08-v016")).toHaveCount(0);
 });
 
 test("rm08: Back to stock: Cancel while waiting for the bootloader, Console restarted, Finish Back to stock without writing the backup again", async ({ page }, info) => {
@@ -609,6 +614,6 @@ test("back to stock names the stock version the backup is from (BACKUP-17)", asy
     { name: "mcu.bin", data: mcu },
   ]);
   await w.getByLabel("RM-08 backup file").setInputFiles({ name: "rm08-backup-X.fbin", mimeType: "application/zip", buffer: Buffer.from(await zip.arrayBuffer()) });
-  await expect(w.locator('[data-k="rm08-stock-want"]')).toHaveText("Choose V0.15: the version your backup is from");
+  await expect(w.locator('[data-k="rm08-stock-want"]')).toHaveText("Choose V0.15, the version your backup is from, or V0.16 or newer");
   await expect(w.locator('[data-k="rm08-stock-version"]')).toContainText("on stock V0.15");
 });

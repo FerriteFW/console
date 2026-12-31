@@ -1032,6 +1032,7 @@ export { sleep };
 export function partRadio(): Record<string, string> {
   const i = radio.info;
   const m: Record<string, string> = { connection: radio.label };
+  if (radio.model) m.model = radio.model.slug; // moved.ts: another radio's file says so
   if (i) {
     m.firmware = i.firmware;
     m.callsign = i.callsign;

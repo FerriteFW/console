@@ -2,6 +2,7 @@
 // one IndexedDB record a page, put while it has edits, cleared once it hasn't (written, read or undone), offered again
 // on the next visit; and a page closed with edits asks first.
 import { loadCore, type Extras } from "./core";
+import type { Moved } from "./moved";
 
 export type KeptEdits = {
   base: Uint8Array;
@@ -14,6 +15,10 @@ export type KeptEdits = {
   whole: boolean;
   source: string;
   at: number;
+  /** The radio the edits are for and the one `base` was read from ("" or absent: not known), and a file's from another. */
+  model?: string;
+  baseModel?: string;
+  moved?: Moved | null;
 };
 
 type Store = { ready: boolean; restored: number; readonly pending: number; readonly record: Uint8Array | null; snapshot(): KeptEdits | null; resume(k: KeptEdits): void };

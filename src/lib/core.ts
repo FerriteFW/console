@@ -168,12 +168,15 @@ export function loadCore(): Promise<void> {
 export function modelById(id: number): RadioModel | null {
   return MODELS.find((m) => m.id === id) ?? null;
 }
+/** A radio's name by its slug ("rm08"); a slug this Console doesn't know as it is. */
+export const modelNamed = (slug: string): string => MODELS.find((m) => m.slug === slug)?.name ?? (slug === "rm08" ? "RM-08" : slug);
 /** The RT-950 Pro, what a radio is until it says otherwise (a HELLO without a model byte). */
 export const defaultModel = (): RadioModel => modelById(RT950)!;
 
 let rm08: Promise<CoreModule> | null = null;
 /** The radio the core in use was built for (1 the RT-950 Pro, 2 the RM-08). */
 export const coreRadio = (): number => wasm.built_for();
+export const coreSlug = (): string => (coreRadio() === RM08 ? "rm08" : "rt950");
 
 /** Puts the core built for radio `id` in use: the RM-08's is loaded the first time it is wanted; any other id
  *  (the RT-950 Pro, a radio this Console doesn't know) uses the default. The protocol table is read again from it. */
@@ -637,6 +640,11 @@ export const settingsCodeplugPart = (record: Uint8Array, extras: Extras, saved: 
 export const settingsKeepRadioOnly = (record: Uint8Array, ex: Extras, from: Uint8Array): { record: Uint8Array; kept: string[] } => {
   const r = JSON.parse(wasm.settings_keep_radio_only(record, js(ex), from)) as { record: number[]; kept: string[] };
   return { record: new Uint8Array(r.record), kept: r.kept };
+};
+/** The other radio's settings as the one the core is for can hold them; `left` names what doesn't carry over. */
+export const settingsMoved = (record: Uint8Array, ex: Extras, from: Uint8Array, fromEx: Extras, whole: boolean): { record: Uint8Array; extras: Extras; left: string[] } => {
+  const r = JSON.parse(wasm.settings_moved(record, js(ex), from, js(fromEx), whole)) as { record: number[]; extras: Extras; left: string[] };
+  return { ...r, record: new Uint8Array(r.record) };
 };
 export const settingsKeepPin = (record: Uint8Array, from: Uint8Array): Uint8Array => wasm.settings_keep_pin(record, from);
 export const settingsRestore = (text: string): Restored => JSON.parse(wasm.settings_restore(text));

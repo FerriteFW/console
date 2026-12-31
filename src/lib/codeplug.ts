@@ -15,7 +15,7 @@ export type Part = (typeof PARTS)[number];
 
 /** What the radio said about itself when the file was saved (each only when known). Never its unique ID: codeplugs
  *  get shared, and the ID is a permanent hardware serial (the manifest's `radio_fingerprint` stands for it). */
-export type RadioMeta = { callsign?: string; firmware?: string; build?: string };
+export type RadioMeta = { callsign?: string; firmware?: string; build?: string; /** Which radio: "rt950", "rm08" (since 0.9.21). */ model?: string };
 
 export type Manifest = {
   format: typeof FORMAT;
@@ -72,7 +72,7 @@ export async function fingerprint(uid: Uint8Array): Promise<string> {
 
 export function manifest(parts: Parts, radio: RadioMeta, console: string, created = new Date(), radioFingerprint?: string): Manifest {
   const r: RadioMeta = {};
-  for (const k of ["callsign", "firmware", "build"] as const) if (radio[k]) r[k] = radio[k];
+  for (const k of ["callsign", "firmware", "build", "model"] as const) if (radio[k]) r[k] = radio[k];
   // Key order as the doc shows it (JSON.stringify keeps insertion order).
   return {
     format: FORMAT,

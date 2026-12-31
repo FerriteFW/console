@@ -5,7 +5,7 @@
 // it on the radio). The older per-page `-backup.json` files still open, each into its own page. In the desktop app
 // the file goes through the native save dialog (the shell's `save_file`); in a browser it downloads.
 import { saveAs, saveLine } from "./download";
-import { aprsBackup, backupFile, loadCore, presetsFile, presetsRestore, settingsCodeplugPart } from "./core";
+import { aprsBackup, backupFile, loadCore, modelNamed, presetsFile, presetsRestore, settingsCodeplugPart, settingsMoved } from "./core";
 import { aprsSettings } from "./aprsSettings.svelte";
 import { channels, type ChannelsFile } from "./channels.svelte";
 import { buildCodeplug, codeplugName, PARTS, contactsJson, fingerprint, isZip, manifest, readCodeplug, readContacts, readDtmf, readPager, readQuick, readSats, readWaypoints, type Part, type Parts, type RadioMeta } from "./codeplug.ts";
@@ -15,6 +15,7 @@ import { satellites } from "./satellites.svelte";
 import { backedUp } from "./lastbackup.svelte";
 import { partRadio, radio } from "./radio.svelte";
 import type { Kept } from "./prewrite";
+import { movedNote, partModel } from "./moved";
 import { settings } from "./settings.svelte";
 
 declare const __CONSOLE_VERSION__: string;
@@ -24,7 +25,7 @@ export const CONSOLE_VERSION = typeof __CONSOLE_VERSION__ === "string" ? __CONSO
 function radioMeta(): RadioMeta {
   const i = radio.info;
   if (!i) return {};
-  return { callsign: i.callsign || undefined, firmware: i.firmware || undefined, build: i.build?.name || undefined };
+  return { callsign: i.callsign || undefined, firmware: i.firmware || undefined, build: i.build?.name || undefined, model: radio.model?.slug };
 }
 
 /** The owner's lists, each a part of its own name. */
@@ -33,14 +34,16 @@ const LISTS = ["quick", "waypoints", "dtmf", "pager"] as const;
 /** Every part the pages hold now: the edited tables and records, unwritten changes included. */
 export function gather(saved: string): Parts {
   const r = partRadio();
+  // The radio a page's part came from, which may not be the one connected (moved.ts).
+  const of = (model: string) => (model ? { ...r, model } : r);
   const parts: Parts = {};
   const t = channels.table;
-  if (t.channels.length || t.zones.length) parts.channels = channels.fileText(saved, r);
+  if (t.channels.length || t.zones.length) parts.channels = channels.fileText(saved, of(channels.model));
   // Range presets: when read (even none: the file then says the radio has none) or added.
   if (channels.basePresets !== null || channels.presets.length) parts.presets = channels.presetsText(saved, r);
   // Never the PIN lock: settings.json leaves it out, and opening keeps the radio's own.
-  if (settings.record) parts.settings = settingsCodeplugPart(settings.record, settings.extras, saved, r);
-  if (aprsSettings.record) parts.aprs = aprsBackup(aprsSettings.settingsRec, aprsSettings.record, aprsSettings.extras, saved, r);
+  if (settings.record) parts.settings = settingsCodeplugPart(settings.record, settings.extras, saved, of(settings.model));
+  if (aprsSettings.record) parts.aprs = aprsBackup(aprsSettings.settingsRec, aprsSettings.record, aprsSettings.extras, saved, of(aprsSettings.model));
   // The radio's contacts with the opened ones not written yet over them (what the radio would hold after Write).
   if (contacts.loaded || contacts.pending) {
     const byCall = new Map((contacts.loaded ? contacts.list : []).map((c) => [c.call, c]));
@@ -206,17 +209,19 @@ function list(order: readonly Part[], parts: Parts): string {
     .join(", ");
 }
 
-/** One part into its page as unwritten changes: "" when loaded, else why not. */
-function loadPart(p: Part, text: string, from: string): string {
+/** One part into its page as unwritten changes: "" when loaded, else why not. `model`: the radio the file is from,
+ *  for a part that doesn't say its own. */
+function loadPart(p: Part, text: string, from: string, model = ""): string {
+  const m = partModel(text) || model;
   switch (p) {
     case "channels":
-      return channels.loadFile(text, from) ? "" : channels.error;
+      return channels.loadFile(text, from, m) ? "" : channels.error;
     case "presets":
       return channels.loadPresets(text, from) ? "" : channels.error;
     case "settings":
-      return settings.loadFile(text, from, true) ? "" : settings.error;
+      return settings.loadFile(text, from, true, m) ? "" : settings.error;
     case "aprs":
-      return aprsSettings.loadFile(text, from) ? "" : aprsSettings.error;
+      return aprsSettings.loadFile(text, from, m) ? "" : aprsSettings.error;
     case "contacts":
       try {
         contacts.offer(readContacts(text).contacts, from);
@@ -269,7 +274,7 @@ function partOf(text: string): Part | null {
   }
 }
 
-export type Opened = { notice: string; parts: Part[]; failed: string[] };
+export type Opened = { notice: string; parts: Part[]; failed: string[]; /** Another radio's file than the one connected. */ moved: boolean };
 
 /** Back up everything (console#101, #253): a fresh read of every part the radio gives over the link into one
  *  .ferrite; the pages are left alone. A part the radio doesn't give is named in the notice, with why; losing the
@@ -332,9 +337,11 @@ export async function openFile(file: { name: string; bytes: Uint8Array }): Promi
   await loadCore(); // a file opened as the page loads: the parts' readers are the core's
   let parts: Parts;
   let order: Part[];
+  let model = "";
   if (isZip(file.bytes)) {
     const c = await readCodeplug(file.bytes);
     parts = c.parts;
+    model = c.manifest.radio?.model ?? "";
     order = c.manifest.parts.filter((p): p is Part => p in parts);
   } else {
     const text = new TextDecoder().decode(file.bytes);
@@ -343,10 +350,12 @@ export async function openFile(file: { name: string; bytes: Uint8Array }): Promi
     parts = { [p]: text };
     order = [p];
   }
+  // A part that says it wins; the settings say it even in a file from before `model`.
+  model ||= order.map((p) => partModel(parts[p]!)).find(Boolean) ?? "";
   const loaded: Part[] = [];
   const failed: string[] = [];
   for (const p of order) {
-    const why = loadPart(p, parts[p]!, file.name);
+    const why = loadPart(p, parts[p]!, file.name, model);
     if (why) failed.push(`couldn't load ${PART_NAME[p]}: ${why}`);
     else loaded.push(p);
   }
@@ -354,7 +363,16 @@ export async function openFile(file: { name: string; bytes: Uint8Array }): Promi
   if (failed.length) notice = `${notice}; ${failed.join("; ")}`;
   // CHAN-35: zones over 256 channels (a file from before layout 3) were split as they loaded: said here.
   if (loaded.includes("channels") && channels.notes.length) notice = `${notice}. ${channels.notes.join(". ")}.`;
-  return { notice, parts: loaded, failed };
+  // Another radio's file: said as it opens, with the settings that don't carry over, and again by each Write.
+  const here = radio.connectedLink ? radio.model : null;
+  const moved = !!here && !!model && model !== here.slug && loaded.length > 0;
+  if (moved) {
+    // Settings not read yet: the file waits as it is (Write fits it to the radio), so its names come from the file alone.
+    const rec = settings.record;
+    const left = loaded.includes("settings") && rec ? (settings.moved ?? settingsMoved(rec, settings.extras, rec, settings.extras, true)).left : [];
+    notice = `${notice.replace(/\.$/, "")}. ${movedNote("This file", modelNamed(model), here.name, left)}`;
+  }
+  return { notice, parts: loaded, failed, moved };
 }
 
 /** An <input type=file>'s file, read, once the core has loaded (what reads it next is the core's: a file picked as

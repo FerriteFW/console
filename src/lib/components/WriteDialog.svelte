@@ -5,6 +5,9 @@
   import { channels, writeCount, type Lost } from "../channels.svelte";
   import type { Change } from "../core";
   import KeptBackup from "./KeptBackup.svelte";
+  import MovedNote from "./MovedNote.svelte";
+  import { on125 } from "../moved";
+  import { radio } from "../radio.svelte";
 
   const w = $derived(channels.write);
   /** The radio against the table's read (console#254). */
@@ -14,6 +17,8 @@
       ? `the home channel (${c.number})`
       : `${c.what === "zone" ? "zone" : c.what === "preset" ? "preset" : "Ch"} ${c.number} ${c.name || "(no name)"}${c.kind === "deleted" ? " (deleted)" : c.kind === "added" ? " (put back)" : ""}`;
   const some = (l: string[]) => (l.length > 12 ? `${l.slice(0, 11).join(", ")} and ${l.length - 11} more` : l.join(", "));
+  /** The table's channels an RM-08 may not transmit on (said with the note that the table is from another radio). */
+  const onRm08 = $derived(w?.step === "review" && radio.model?.slug === "rm08" ? on125(channels.table.channels) : []);
   const plan = $derived(w && w.step !== "backup" ? w.plan : null);
   /** The range presets' part rides along: their changes and problems shown with the channels'. */
   const pre = $derived(w && w.step !== "backup" ? w.presets : null);
@@ -85,6 +90,7 @@
         {/if}
       {:else if w.step === "review"}
         <KeptBackup kept={w.kept} what="channels and zones" close={() => channels.closeWrite()} />
+        <MovedNote what="This table" from={channels.model} more={onRm08.length ? `An RM-08 may refuse to transmit on 1.25 m: ${some(onRm08)}.` : ""} />
         {#if s && (s.other !== null || s.lost.length)}
           <div class="undo" data-k="undo">
             <p>

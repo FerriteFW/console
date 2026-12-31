@@ -580,7 +580,7 @@ class Rm08Install {
       const [want, have] = [this.backup.stock, stockFile(this.stock.bytes).version];
       this.stockError =
         want && have && want !== have
-          ? `${this.stock.name} is stock ${have}, but your backup is from stock ${want}. Choose Radtel's ${want} file.`
+          ? `${this.stock.name} is stock ${have}, but your backup is from stock ${want}. Choose Radtel's ${want} file, or V0.16 or newer.`
           : `${this.stock.name}: ${(e as Error).message}`;
     }
   }
@@ -1606,6 +1606,10 @@ class Rm08Install {
       await this.stockOn();
       this.setRestoreAt(null);
       this.lines.push("Back on stock, with its menu icons.");
+      // The radio may run another stock version now: Install takes a fresh backup (BACKUP-16)
+      this.backupFrom = "";
+      this.saved = this.downloaded = false;
+      this.step.backup = this.step.install = "idle";
     });
   }
 
