@@ -1,14 +1,17 @@
 <script lang="ts">
   import WritesNote from "../components/WritesNote.svelte";
   // SSTV pictures (ferrite manual chapter 27a, SSTV-4): two pictures to send, each picked here, cropped to 320 x 256
-  // and written to the radio over the cable (the RM-08: its USB); the received ones, read from the radio (either link) and saved as PNG.
-  import { canWrite, canWriteSlot, pictures, type Slot } from "../pictures.svelte";
+  // and written to the radio over the cable (the RM-08: its USB), or over Bluetooth from Ferrite 0.9.21 (LINK-60,
+  // decision 642); the received ones, read from the radio (either link) and saved as PNG.
+  import { canWrite, canWriteHere, canWriteSlot, pictures, type Slot } from "../pictures.svelte";
   import { radio } from "../radio.svelte";
   import { saveBlob } from "../codeplug.svelte";
-  import { complete, coverRect, fromRgb565, H, KIND_RECEIVED, KIND_SEND, modeName, nameOf, PICTURES_FROM, RECEIVING, SEND_SLOTS, toRgb565, TWO_SEND_FROM, W } from "../sstv";
+  import { complete, coverRect, fromRgb565, H, KIND_RECEIVED, KIND_SEND, modeName, nameOf, BLE_WRITE_FROM, PICTURES_FROM, RECEIVING, SEND_SLOTS, timeLeft, secondsLeft, toRgb565, TWO_SEND_FROM, W } from "../sstv";
 
   const connected = $derived(radio.phase === "connected");
   const cable = $derived(radio.wired);
+  // LINK-60 (decision 642): Bluetooth takes a picture write from 0.9.21; an older radio, the cable only
+  const here = $derived(canWriteHere());
   // LINK-61: before 0.9.6 a raw write there starts an update, so the slots to send are shown read-only there
   const writable = $derived(!connected || canWrite());
   const busy = $derived(!!pictures.busy || !!radio.busy);
@@ -78,6 +81,8 @@
   const date = (t: number) => (t ? new Date(t * 1000).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "time unknown");
   const mhz = (f: number) => (f ? `${(f / 1e5).toFixed(4).replace(/0$/, "")} MHz` : "");
   const pct = $derived(pictures.total ? Math.round((100 * pictures.done) / pictures.total) : 0);
+  // while a picture is written: the time left, from the writes timed so far (minutes over Bluetooth)
+  const left = $derived(pictures.started ? timeLeft(secondsLeft(pictures.done, pictures.total, Date.now() - pictures.started, cable)) : "");
 </script>
 
 <div class="pg">
@@ -90,7 +95,7 @@
 
   <div class="pg-status" aria-live="polite" data-status>
     {#if pictures.busy}
-      <span>{pictures.busy}… {pct} %</span>
+      <span>{pictures.busy}… {pct} %{#if left} · <span data-k="time-left">{left}</span>{/if}</span>
     {:else if !connected}
       <span>Connect a radio to see its pictures.</span>
     {:else if !pictures.slots}
@@ -104,7 +109,10 @@
   <section aria-label="Pictures to send">
     <h3>To send</h3>
     <p class="sub small">
-      Two pictures the radio can send (MENU 0 3 7, ◀▶ to the one to send), besides its test card. Pick a picture for either. A picture is cropped to fill 320 x 256. Writing goes over the cable only, not Bluetooth.
+      Two pictures the radio can send (MENU 0 3 7, ◀▶ to the one to send), besides its test card. Pick a picture for either. A picture is cropped to fill 320 x 256.
+      {#if connected && !cable && here}<span data-k="ble-write">Over Bluetooth a picture takes several minutes; the cable is quicker.</span>
+      {:else if connected && !cable}<span data-k="ble-write">Writing goes over the cable only, not Bluetooth. Ferrite {BLE_WRITE_FROM} or newer takes them over Bluetooth too.</span>
+      {:else}<span data-k="ble-write">Writing goes over the cable, or over Bluetooth to Ferrite {BLE_WRITE_FROM} or newer.</span>{/if}
     </p>
     {#if !writable}<div class="pg-banner warn" data-k="needs-version">Writing pictures needs Ferrite {PICTURES_FROM} or newer.</div>{/if}
     <div class="grid">
@@ -130,8 +138,8 @@
             {#if p}
               <button
                 class="btn primary"
-                disabled={!connected || !cable || busy || !!radio.writeRefusal}
-                title={radio.writeRefusal ?? (connected && !cable ? "Connect by the cable to write pictures" : "Write this picture to the radio")}
+                disabled={!connected || !here || busy || !!radio.writeRefusal}
+                title={radio.writeRefusal ?? (connected && !here ? "Connect by the cable to write pictures" : "Write this picture to the radio")}
                 onclick={() => write(k)}>Write to radio</button
               >
               <button class="btn quiet" disabled={busy} onclick={() => (picked[k] = undefined)}>Cancel</button>

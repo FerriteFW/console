@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  BLE_WRITE_FROM,
   coverRect,
   decodeHeader,
   decodeSlotHeader,
@@ -18,6 +19,10 @@ import {
   slotAddr,
   toRgb565,
   writePlan,
+  writesOver,
+  secondsLeft,
+  timeLeft,
+  SLOT_SIZE,
   type Header,
 } from "../../src/lib/sstv.ts";
 
@@ -119,4 +124,36 @@ test("sstv: a slot's header counts only with the slot's kind (SSTV-4.1, decision
   assert.equal(decodeSlotHeader(1, send)?.name, "qsl");
   assert.equal(decodeSlotHeader(2, rx)?.seq, 3);
   assert.equal(decodeSlotHeader(3, send), null);
+});
+
+test("sstv: a picture write over Bluetooth from 0.9.21, the cable always (LINK-60, decision 642)", () => {
+  assert.equal(BLE_WRITE_FROM, "0.9.21");
+  assert.equal(writesOver("0.9.19", true), true, "the cable: any version");
+  assert.equal(writesOver("0.9.20", false), false, "Bluetooth before 0.9.21: the cable only");
+  assert.equal(writesOver("v0.9.21", false), true);
+  assert.equal(writesOver("0.10.0", false), true);
+  assert.equal(writesOver("", false), false, "an unknown version: the cable only");
+});
+
+test("sstv: every write of a picture lies wholly inside its send slot (what Bluetooth may write, decision 642)", () => {
+  const px = new Uint8Array(320 * 256 * 2).fill(0x5a);
+  for (const k of SEND_SLOTS) {
+    const { body, header } = writePlan(k, px, sendHeader("x"));
+    for (const op of [...body, ...header]) {
+      const len = op.what === "erase" ? 4096 : op.payload.length - 5;
+      assert.ok(op.addr >= slotAddr(k) && op.addr + len <= slotAddr(k) + SLOT_SIZE, `slot ${k}: ${op.what} at ${op.addr}`);
+    }
+  }
+});
+
+test("sstv: the time left: the link's usual rate first, then the measured one", () => {
+  // before 20 writes are timed: Bluetooth about 0.2 s a write, the cable about 0.06
+  assert.equal(Math.round(secondsLeft(0, 2600, 0, false)), 520);
+  assert.equal(Math.round(secondsLeft(10, 2600, 9999, true)), 155);
+  // from 20: what they took (0.3 s each here)
+  assert.equal(Math.round(secondsLeft(100, 2600, 30_000, false)), 750);
+  assert.equal(secondsLeft(2600, 2600, 1, false), 0);
+  assert.equal(timeLeft(520), "about 9 min left");
+  assert.equal(timeLeft(42), "about 40 s left");
+  assert.equal(timeLeft(0), "about 5 s left");
 });
