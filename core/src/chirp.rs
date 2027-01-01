@@ -14,7 +14,8 @@
 //! - Skip `S` is skip, `P` priority (skip and priority both: `S`, with a note). Power goes out in watts ([`watts_of`]): CHIRP refuses a
 //!   name there and drops the row (console#277). High, Mid or Low, and any watt figure, are read (4 W and up High, 1.5 W up Mid).
 //! - Comment carries the zone's name: exported, and on import a Comment that names a zone puts the channel in it
-//!   (the zone of that exact name, else one differing only in case).
+//!   (the zone of that exact name, else one differing only in case). One that names none is kept as a zone name in
+//!   `comment_zones`: the dialog's "Make zones from Comment" makes them (console#292; src/lib/chirpzone.ts).
 //! - A name's leading spaces are kept (quoted on export; CHIRP's reader keeps them too), trailing ones dropped.
 //! - Modes FM, NFM, AM, NAM (narrow AM, CHIRP's name too; ferrite decision 447), WFM (BCR-33), USB, LSB, CW; others
 //!   (DV, DMR ...) are skipped with a note. The stock list's AM with Bandwidth Narrow is NAM, as FM's is NFM.
@@ -278,6 +279,9 @@ pub struct Import {
     pub channels: Vec<ChanView>,
     pub notes: Vec<String>,
     pub skipped: usize,
+    /// The Comments that name none of the table's zones, by channel number, as the zone names they would make (16
+    /// printable ASCII characters, as the channel library's).
+    pub comment_zones: std::collections::BTreeMap<u16, String>,
 }
 
 fn ctcss_of(s: &str) -> Option<u16> {
@@ -636,6 +640,10 @@ pub fn import(text: &str, zones: &[ZoneView]) -> Result<Import, String> {
         if let Some(i) = out.channels.iter().position(|c| c.number == v.number) {
             note(format!("channel {number} appears twice: the later line kept"));
             out.channels.remove(i);
+            out.comment_zones.remove(&v.number);
+        }
+        if v.zone.is_none() && !comment.is_empty() {
+            out.comment_zones.insert(v.number, crate::library::clean_zone_name(&comment));
         }
         out.channels.push(v.normal().map_err(|e| format!("line {line}: {e}"))?);
     }
@@ -1208,6 +1216,17 @@ mod tests {
         assert_eq!(got.channels, [a, b, c]);
         let f = "Location,Name,Frequency,Comment\r\n1,A,146.520000,hills\r\n";
         assert_eq!(import(f, &z).unwrap().channels[0].zone, Some(2));
+    }
+
+    /// console#292: a Comment naming no zone is kept as the zone name it would make, by channel number; a later line of
+    /// the same number has its own.
+    #[test]
+    fn comment_zones_kept() {
+        let f = "Location,Name,Frequency,Comment\r\n1,A,146.52,Discone Test\r\n2,B,146.52,local\r\n3,C,146.52,\r\n\
+                 4,D,146.52,Caf\u{e9} repeater on the hill\r\n5,E,146.52,Old\r\n5,F,146.52,\r\n";
+        let i = import(f, &[ZoneView::new(1, "Local")]).unwrap();
+        assert_eq!(i.channels.iter().map(|c| c.zone).collect::<Vec<_>>(), [None, Some(0), None, None, None]);
+        assert_eq!(i.comment_zones.into_iter().collect::<Vec<_>>(), [(1, "Discone Test".into()), (4, "Caf? repeater on".into())]);
     }
 
     /// Issue #85 item 6 (CHAN-31: space is a name character): a name's leading spaces are kept both ways (quoted

@@ -59,7 +59,7 @@ import {
   type PresetPlan,
   type Zone,
 } from "./core";
-import { intoChirpZone } from "./chirpzone";
+import { commentZones, intoChirpZone } from "./chirpzone";
 import { moveMap, orderMap, zoneMap } from "./reorder";
 import { dropZone } from "./zonedrop";
 import { copyChannels } from "./chancopy";
@@ -792,16 +792,17 @@ class Channels {
   }
 
   /** The import into the table: by number over what is there, or replacing every channel. `split`: zones the import
-   *  takes past 256 channels (CHAN-35) are split over new zones (" 2", " 3"), said in the notes. */
-  applyImport(replace: boolean, split = true) {
+   *  takes past 256 channels (CHAN-35) are split over new zones (" 2", " 3"), said in the notes. `fromComment`: zones
+   *  made from the Comments that name none (console#292). */
+  applyImport(replace: boolean, split = true, fromComment = false) {
     const imp = this.imported;
     if (!imp) return;
     this.remember();
-    const z = this.chirpZone(replace);
+    const z = this.chirpZone(replace, fromComment);
     this.table.zones = z.zones;
     this.table.channels = this.merged(replace, z.channels);
     this.source = `${imp.channels.length} channels imported from ${imp.file}${replace ? " (replacing all)" : ""}`;
-    this.notes = imp.notes;
+    this.notes = z.left.length ? [...imp.notes, `No room for more zones (the radio holds ${P.limits.zones}), so not made: ${z.left.join(", ")}`] : imp.notes;
     if (split) {
       const r = zoneSplit($state.snapshot(this.table) as ChannelSet);
       if (r.notes.length) {
@@ -813,20 +814,22 @@ class Channels {
   }
 
   /** The table as the import would leave it (by number, or replacing every channel), before any split. */
-  importPreview(replace: boolean): ChannelSet {
-    const z = this.chirpZone(replace);
+  importPreview(replace: boolean, fromComment = false): ChannelSet {
+    const z = this.chirpZone(replace, fromComment);
     return { zones: z.zones, channels: this.merged(replace, z.channels) };
   }
 
   /** The import's channels that name no zone, in the zone CHIRP (`intoChirpZone`). Over 256, the import's split
-   *  makes CHIRP 2, CHIRP 3 ... */
-  chirpZone(replace = false): { zones: Zone[]; channels: Channel[] } {
+   *  makes CHIRP 2, CHIRP 3 ... `fromComment`: first the zones their Comments name, made (`commentZones`): `made` and
+   *  `left` are its. */
+  chirpZone(replace = false, fromComment = false): { zones: Zone[]; channels: Channel[]; made: string[]; left: string[] } {
     const imp = this.imported;
     // Merge: the table's channels keep their own zone where the file names none (an export and import changes nothing)
     const kept = replace ? undefined : new Map(this.table.channels.map((c) => [c.number, c.zone]));
     // HTCommander: the regions' zones (the table's, then the new ones) come with the import.
     const zones = (imp?.zones ? $state.snapshot(imp.zones) : $state.snapshot(this.table.zones)) as Zone[];
-    return intoChirpZone(zones, (imp ? $state.snapshot(imp.channels) : []) as Channel[], P.limits.zones, newZone, kept);
+    const named = commentZones(zones, (imp ? $state.snapshot(imp.channels) : []) as Channel[], (fromComment && imp?.comment_zones) || {}, P.limits.zones, newZone);
+    return { ...named, ...intoChirpZone(named.zones, named.channels, P.limits.zones, newZone, kept) };
   }
 
   private merged(replace: boolean, imported: Channel[]): Channel[] {
