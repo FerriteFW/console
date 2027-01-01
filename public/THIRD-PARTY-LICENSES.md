@@ -431,9 +431,9 @@ Every crate is used unmodified; each one's source is on crates.io under its name
 ## Linux libraries
 
 The Linux AppImage carries the system libraries the desktop app runs on, as built by the AppImage tooling:
-among them WebKitGTK, GTK 3, GLib, libsoup, Cairo, Pango and HarfBuzz. They are unmodified and keep their own
+among them WebKitGTK, GTK 3, GLib, GStreamer with its base and good plugins, libsoup, Cairo, Pango and HarfBuzz. They are unmodified and keep their own
 licences, most of them the GNU Lesser General Public License (LGPL 2 or 2.1, or later); their source is at their
-projects (webkitgtk.org, gtk.org, gnome.org) and in every major Linux distribution's source packages. You may replace
+projects (webkitgtk.org, gtk.org, gnome.org, gstreamer.freedesktop.org) and in every major Linux distribution's source packages. You may replace
 them: the AppImage can be extracted (--appimage-extract) and run with your own builds of these libraries.
 The macOS and Windows apps use the system's own web view (WebKit, WebView2) and carry no such libraries.
 

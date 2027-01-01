@@ -99,7 +99,7 @@ struct Opened {
 /// through the system's GStreamer: without its audio sink, MP4 demuxer or an H.264 decoder the web view can hang
 /// setting a `<video>` up, and no error reaches the page (Linux reports, Nov 23, 2026: the update wizard's video
 /// froze Console mid-update, and the radio went back to normal mode). So the page creates no `<video>` without
-/// them. Other systems play it natively.
+/// them. Other systems play it natively. The AppImage has its own GStreamer plugins and uses no others (console#293).
 #[tauri::command]
 fn media_ok() -> bool {
     #[cfg(target_os = "linux")]
@@ -116,28 +116,33 @@ fn media_ok() -> bool {
 
 #[cfg(target_os = "linux")]
 fn gstreamer_has_video() -> bool {
-    use std::path::PathBuf;
-    let mut dirs: Vec<PathBuf> = Vec::new();
-    for var in ["GST_PLUGIN_SYSTEM_PATH_1_0", "GST_PLUGIN_PATH_1_0", "GST_PLUGIN_SYSTEM_PATH", "GST_PLUGIN_PATH"] {
-        if let Some(v) = std::env::var_os(var) {
-            dirs.extend(std::env::split_paths(&v));
-        }
-    }
-    for d in [
-        "/usr/lib/x86_64-linux-gnu/gstreamer-1.0",
-        "/usr/lib/aarch64-linux-gnu/gstreamer-1.0",
-        "/usr/lib64/gstreamer-1.0",
-        "/usr/lib/gstreamer-1.0",
-        "/usr/local/lib/gstreamer-1.0",
-        "/usr/local/lib64/gstreamer-1.0",
-    ] {
-        dirs.push(PathBuf::from(d));
-    }
+    let dirs = gstreamer_dirs(|v| std::env::var_os(v));
     let has = |name: &str| dirs.iter().any(|d| d.join(name).is_file());
     // autoaudiosink (gst-plugins-good), the MP4 demuxer (good), and any H.264 decoder
     has("libgstautodetect.so")
         && has("libgstisomp4.so")
         && ["libgstlibav.so", "libgstopenh264.so", "libgstva.so", "libgstvaapi.so", "libgstnvcodec.so", "libgstfluh264dec.so"].iter().any(|n| has(n))
+}
+
+/// Where GStreamer looks for its plugins: GST_PLUGIN_PATH, then GST_PLUGIN_SYSTEM_PATH in place of the system's
+/// folders when it's set (the AppImage's start script sets it to its own). Each name with `_1_0` wins over the one without.
+#[cfg(any(target_os = "linux", test))]
+fn gstreamer_dirs(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> Vec<std::path::PathBuf> {
+    let paths = |name: &str| var(&format!("{name}_1_0")).or_else(|| var(name)).map(|v| std::env::split_paths(&v).collect::<Vec<_>>());
+    let mut dirs = paths("GST_PLUGIN_PATH").unwrap_or_default();
+    dirs.extend(paths("GST_PLUGIN_SYSTEM_PATH").unwrap_or_else(|| {
+        [
+            "/usr/lib/x86_64-linux-gnu/gstreamer-1.0",
+            "/usr/lib/aarch64-linux-gnu/gstreamer-1.0",
+            "/usr/lib64/gstreamer-1.0",
+            "/usr/lib/gstreamer-1.0",
+            "/usr/local/lib/gstreamer-1.0",
+            "/usr/local/lib64/gstreamer-1.0",
+        ]
+        .map(Into::into)
+        .to_vec()
+    }));
+    dirs
 }
 
 #[tauri::command]
@@ -617,7 +622,18 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{file_error_as, json_bytes, stale, App};
+    use super::{file_error_as, gstreamer_dirs, json_bytes, stale, App};
+
+    /// console#293: the AppImage's start script points GStreamer at its own plugins, so the system's don't count there
+    /// (`media_ok` said yes for a decoder the AppImage doesn't use); without that, the system's folders.
+    #[test]
+    fn gstreamer_looks_only_where_the_appimage_says() {
+        let own = gstreamer_dirs(|v| v.ends_with("_1_0").then(|| "/app/usr/lib/gstreamer-1.0".into()));
+        assert!(!own.is_empty() && own.iter().all(|d| d.starts_with("/app")), "{own:?}");
+        assert!(gstreamer_dirs(|_| None).contains(&"/usr/lib64/gstreamer-1.0".into()));
+        let more = gstreamer_dirs(|v| (v == "GST_PLUGIN_PATH").then(|| "/mine".into()));
+        assert!(more.len() > 1 && more[0].starts_with("/mine"), "{more:?}");
+    }
 
     /// A page's older connection (an open it gave up on, finishing late) never writes to or closes the newer one.
     #[test]
