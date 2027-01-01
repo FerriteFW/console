@@ -34,6 +34,11 @@ tauri-plugin-process = "2"
 mdns-sd = { version = "0.23", default-features = false }
 tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 
+[dev-dependencies]
+# ble.rs's tests: a made-up radio (btleplug's trait), and a clock that doesn't wait.
+async-trait = "0.1"
+tokio = { version = "1", features = ["test-util"] }
+
 # rfd needs a backend on Linux: GTK 3, which the webview (WebKitGTK) already brings.
 [target.'cfg(target_os = "linux")'.dependencies]
 rfd = { version = "0.15", default-features = false, features = ["tokio", "gtk3"] }

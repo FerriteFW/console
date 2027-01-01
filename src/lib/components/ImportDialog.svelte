@@ -11,6 +11,8 @@
   let zoneName = $state("");
   /** CHAN-35: zones the merge takes past 256 are split over new zones (" 2", " 3"); unticked, the import waits. */
   let split = $state(true);
+  /** console#292: make the zones the Comments name; off for each file (CHIRP's own Comments are often plain notes). */
+  let fromComment = $state(false);
   const imp = $derived(channels.imported);
   const clashes = $derived(imp ? imp.channels.filter((c) => channels.table.channels.some((t) => t.number === c.number)).length : 0);
   // HTCommander: a new zone per region, named after it; CHIRP: one zone, named here.
@@ -18,8 +20,13 @@
     imp!.htc ? htcNewZones($state.snapshot(imp!) as typeof imp & object, $state.snapshot(channels.table)) : chirpNewZone($state.snapshot(imp!.channels), $state.snapshot(channels.table), zoneName);
   const nz = $derived(imp ? newZones() : null);
   const byComment = $derived(imp ? imp.channels.filter((c) => c.zone !== null).length : 0);
+  /** The Comments that name no zone: how many channels have one. */
+  const unnamed = $derived(Object.keys(imp?.comment_zones ?? {}).length);
+  const fromComments = $derived(imp && how !== "zone" && fromComment ? channels.chirpZone(how === "replace", true) : null);
   /** Merge or replace: the channels that name no zone, which go in the zone CHIRP. */
-  const loose = $derived(imp ? imp.channels.length - byComment : 0);
+  const loose = $derived(imp ? imp.channels.length - byComment - (fromComments ? unnamed : 0) : 0);
+  /** The first few names, and how many more. */
+  const some = (names: string[]) => names.slice(0, 12).join(", ") + (names.length > 12 ? ` and ${names.length - 12} more` : "");
   const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
   // A new file: its zone name, and the default way in.
@@ -27,18 +34,19 @@
   $effect(() => {
     if (!imp || imp === seen) return;
     seen = imp;
+    fromComment = false;
     zoneName = chirpZoneName(imp.file, $state.snapshot(channels.table.zones));
     const room = !newZones().room;
     how = clashes && room ? "zone" : "merge";
   });
 
   // Merge or replace: the zones (named in the file's Comments) it would take past 256.
-  const over = $derived(imp && how !== "zone" ? zoneOverCap(channels.importPreview(how === "replace")) : []);
+  const over = $derived(imp && how !== "zone" ? zoneOverCap(channels.importPreview(how === "replace", fromComment)) : []);
 
   function apply() {
     if (how === "zone") {
       if (nz) channels.applyImportNewZone(nz);
-    } else channels.applyImport(how === "replace", split);
+    } else channels.applyImport(how === "replace", split, fromComment);
   }
   const blocked = $derived(!imp?.channels.length || (how === "zone" && (!nz || !!nz.room || !!nz.name_error)) || (how !== "zone" && over.length > 0 && !split));
 </script>
@@ -84,8 +92,22 @@
       <label class="opt"><input type="radio" name="how" value="replace" checked={how === "replace"} onchange={() => (how = "replace")} /> Replace every channel in the table</label>
       {#if how !== "zone" && imp.htc}
         <p class="plan">Each region goes in the zone of its name (a new one when the table has none); numbers follow the regions' slots (30 a region: 1-30, 31-60 …).</p>
-      {:else if how !== "zone" && loose}
-        <p class="plan">{plural(loose, "channel")} whose Comment names no zone go in the zone CHIRP.</p>
+      {:else if how !== "zone"}
+        {#if unnamed}
+          <label class="opt"><input type="checkbox" bind:checked={fromComment} /> Make zones from Comment</label>
+          {#if fromComments}
+            <div class="more">
+              {#if fromComments.made.length}<p class="plan">{plural(fromComments.made.length, "new zone")}: {some(fromComments.made)}.</p>{/if}
+              {#if fromComments.left.length}
+                <p class="why" role="alert">
+                  The radio holds {P.limits.zones} zones: no room for {fromComments.left.length} more ({some(fromComments.left)}). Their channels are imported, but not into a zone of that name.
+                </p>
+              {/if}
+              <p class="sub">A zone's name is the Comment's first 16 characters. A zone the table has by that name is used.</p>
+            </div>
+          {/if}
+        {/if}
+        {#if loose}<p class="plan">{plural(loose, "channel")} {fromComments ? "with no Comment" : "whose Comment names no zone"} {loose === 1 ? "goes" : "go"} in the zone CHIRP.</p>{/if}
       {/if}
       {#if over.length}
         <div class="more" role="alert">

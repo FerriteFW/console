@@ -1098,6 +1098,7 @@ dependencies = [
 name = "ferrite-console-app"
 version = "0.9.21"
 dependencies = [
+ "async-trait",
  "btleplug",
  "ferrite-console-core",
  "futures",

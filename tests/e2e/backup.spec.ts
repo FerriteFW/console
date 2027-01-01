@@ -184,3 +184,27 @@ test("pager names: Back up radio… saves them, and Put the radio back brings th
   await dialog.getByRole("button", { name: "Close" }).click();
   expect(await names()).toEqual(["765432 Old name"]);
 });
+
+test("Save as…: the pager names once read; before that, the notice says they aren't in it", async ({ page }) => {
+  await serveSats(page);
+  await openConsole(page, "channels");
+  await connect(page);
+  await expect.poll(() => state(page, (f) => !!f.channels.base), long).toBe(true);
+  await idle(page);
+  const save = async () => {
+    await page.getByRole("toolbar", { name: "Channels" }).getByRole("button", { name: /^File/ }).click();
+    const dl = page.waitForEvent("download", long);
+    await page.getByRole("menuitem", { name: /^Save as/ }).click();
+    return readZip(readFileSync(await (await dl).path()));
+  };
+  expect((await save()).has("pager.json")).toBe(false);
+  await expect(toast(page)).toContainText(/Not in it, not read from the radio yet: .*pager names.*Back up everything/);
+  await page.evaluate(async () => {
+    const l = (window as any).ferrite.lists.pager;
+    await l.read();
+    l.edit(4, { capcode: 7654, name: "Neighbours" });
+  });
+  const zip = await save();
+  expect(JSON.parse(new TextDecoder().decode(zip.get("pager.json"))).names).toContainEqual({ number: 5, capcode: 7654, name: "Neighbours" });
+  await expect(toast(page)).toContainText(/Not in it, not read from the radio yet: (?!.*pager names)/);
+});
