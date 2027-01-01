@@ -69,7 +69,9 @@ struct App {
 
 impl App {
     async fn shut(&self) {
-        match self.open.lock().await.take() {
+        // Taken out first: a write meanwhile then hears "Not connected" instead of waiting for the close.
+        let was = self.open.lock().await.take();
+        match was {
             Some(Open::Serial(s)) => {
                 let _ = tauri::async_runtime::spawn_blocking(move || s.close()).await;
             }
