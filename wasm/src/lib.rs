@@ -511,7 +511,7 @@ pub fn chirp_export(set: &str) -> Result<String, JsError> {
     Ok(json(&chirp::export_report(&s.channels, &s.zones)))
 }
 
-/// A CHIRP CSV file to `{channels, notes, skipped}`; `zones` (JSON, the table's) let a Comment name a zone.
+/// A CHIRP CSV file to `{channels, notes, skipped, comment_zones}`; `zones` (JSON, the table's) let a Comment name a zone.
 #[wasm_bindgen]
 pub fn chirp_import(text: &str, zones: &str) -> Result<String, JsError> {
     let z: Vec<channels::ZoneView> = from_json(zones, "zones")?;

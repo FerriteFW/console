@@ -52,18 +52,27 @@ pub fn list() -> Result<Vec<HidRow>, String> {
     Ok(rows)
 }
 
+/// What to do on Linux when the RM-08's USB device is closed to the user: the udev rule, one short command a line, so
+/// a wrapped line copied from the message still runs (ferrite#957).
+#[cfg(any(target_os = "linux", test))]
+fn linux_rule_text(path: &str) -> String {
+    format!(
+        "Linux won't let Ferrite Console open the RM-08 ({path}): its USB device needs a udev rule. Run these in a \
+         terminal, one at a time:\n\n    \
+         echo 'SUBSYSTEM==\"hidraw\", ATTRS{{idVendor}}==\"2e3c\", ATTRS{{idProduct}}==\"5745\", MODE=\"0660\", \
+         TAG+=\"uaccess\"' | sudo tee /etc/udev/rules.d/70-ferrite-rm08.rules\n    \
+         sudo udevadm control --reload\n    \
+         sudo udevadm trigger --subsystem-match=hidraw\n\nthen unplug the radio and plug it in again."
+    )
+}
+
 /// Why a device didn't open, in words a user can act on.
 pub fn open_error(path: &str, e: &hidapi::HidError) -> String {
     let msg = e.to_string();
     let low = msg.to_lowercase();
     if low.contains("permission") || low.contains("access") || low.contains("denied") {
         #[cfg(target_os = "linux")]
-        return format!(
-            "Linux won't let Ferrite Console open the RM-08 ({path}): its USB device needs a udev rule. Run in a \
-             terminal:\n\n    echo 'SUBSYSTEM==\"hidraw\", ATTRS{{idVendor}}==\"2e3c\", ATTRS{{idProduct}}==\"5745\", \
-             MODE=\"0660\", TAG+=\"uaccess\"' | sudo tee /etc/udev/rules.d/70-ferrite-rm08.rules\n    sudo udevadm \
-             control --reload && sudo udevadm trigger\n\nthen unplug the radio and plug it in again. ({msg})"
-        );
+        return format!("{} ({msg})", linux_rule_text(path));
         #[allow(unreachable_code)]
         return format!(
             "This computer won't let Ferrite Console open the RM-08 ({path}): another program (Radtel's CPS or \
@@ -225,6 +234,20 @@ mod tests {
         assert!(check_report(&[0xF0; 64]).is_ok());
         assert!(check_report(&[0xF0; 63]).is_err());
         assert!(check_report(&[0x00; 64]).is_err());
+    }
+
+    /// ferrite#957: every command stands on its own line (no `&&` to break when a wrapped line is copied), and the
+    /// rule is the one in the repo.
+    #[test]
+    fn linux_commands_stand_alone() {
+        let text = linux_rule_text("/dev/hidraw3");
+        assert!(!text.contains("&&"), "{text}");
+        let cmds: Vec<&str> = text.lines().filter_map(|l| l.strip_prefix("    ")).collect();
+        assert_eq!(cmds.len(), 3, "{text}");
+        assert!(cmds[1..].iter().all(|c| c.starts_with("sudo udevadm ") && c.len() < 60), "{cmds:?}");
+        let rule = include_str!("../../tools/desktop/linux/70-ferrite-rm08.rules");
+        let want = rule.lines().find(|l| l.starts_with("SUBSYSTEM")).unwrap();
+        assert!(cmds[0].starts_with(&format!("echo '{want}' | sudo tee ")), "{}", cmds[0]);
     }
 
     #[test]

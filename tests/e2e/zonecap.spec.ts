@@ -2,7 +2,7 @@
 // ("<name> 1" with 256, "<name> 2" with 44), is written (the radio takes it) and read back; moving another channel
 // into the full zone is refused with the reason, and the editors mark it full. On a simulator of its own (300
 // channels written), never on a radio.
-import { disconnect, expect, onRadio, openConsole, state, test } from "./helpers";
+import { disconnect, expect, onRadio, openConsole, shot, state, test } from "./helpers";
 import { startBridge, type Bridges } from "./procs";
 
 test.skip(onRadio(), "the simulator only");
@@ -64,4 +64,50 @@ test("a 300-channel import splits over two zones of 256 and 44; written, read ba
   await zone.focus(); // its list is filled then (console#252)
   const option = zone.locator("option", { hasText: "Big list 1 (full)" });
   await expect(option).toHaveCount(1);
+});
+
+test("CHIRP import: Make zones from Comment (console#292): off at first; merge and replace; no room said", async ({ page }, info) => {
+  await openConsole(page, "channels", b.url);
+  await page.getByRole("button", { name: "Bridge", exact: true }).click();
+  await expect.poll(() => state(page, (f) => !!f.channels.base), { timeout: 30_000 }).toBe(true);
+  const imp = page.getByRole("dialog", { name: "Import CHIRP CSV" });
+  const box = imp.getByRole("checkbox", { name: "Make zones from Comment" });
+  const zones = () => state(page, (f) => f.channels.table.zones.map((z: any) => z.name as string));
+  const zoneOf = (n: number) => page.evaluate((n) => {
+      const t = (window as any).ferrite.channels.table;
+      return t.zones[t.channels.find((c: any) => c.number === n).zone]?.name;
+    }, n);
+  const csv = "Location,Name,Frequency,Mode,Comment\r\n3001,ONE,146.520000,FM,Discone Test\r\n3002,TWO,146.540000,FM,discone test\r\n3003,THREE,146.560000,FM,A very long comment here\r\n3004,FOUR,146.580000,FM,\r\n";
+  const open = () => page.locator('input[type=file][accept^=".csv"]').setInputFiles({ name: "zones.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
+  const before = await zones();
+
+  await open();
+  await imp.getByRole("radio", { name: /^Merge by number/ }).check();
+  await expect(box).not.toBeChecked();
+  await expect(imp).toContainText("4 channels whose Comment names no zone go in the zone CHIRP.");
+  await box.check();
+  await expect(imp).toContainText("2 new zones: Discone Test, A very long comm.");
+  await expect(imp).toContainText("1 channel with no Comment goes in the zone CHIRP.");
+  await shot(page, info, "292-zones-from-comment");
+  await imp.getByRole("button", { name: "Import 4" }).click();
+  expect(await zones()).toEqual([...before, "Discone Test", "A very long comm", "CHIRP"]);
+  expect([await zoneOf(3001), await zoneOf(3002), await zoneOf(3003), await zoneOf(3004)]).toEqual(["Discone Test", "Discone Test", "A very long comm", "CHIRP"]);
+
+  // Replace, with one zone number left: the first is made, the other said.
+  await state(page, (f) => f.channels.undo());
+  await page.evaluate(() => {
+    const t = (window as any).ferrite.channels.table;
+    const z = t.zones[0];
+    t.zones = [...t.zones, ...Array.from({ length: 511 - t.zones.length }, (_, i) => ({ ...z, number: t.zones.length + i + 1, name: `Z${i}`, pri1: null, pri2: null }))];
+  });
+  await open();
+  await imp.getByRole("radio", { name: /^Replace every channel/ }).check();
+  await expect(box).not.toBeChecked(); // off again for each file
+  await box.check();
+  await expect(imp).toContainText("1 new zone: Discone Test.");
+  await expect(imp.getByRole("alert")).toContainText("The radio holds 512 zones: no room for 1 more (A very long comm).");
+  await imp.getByRole("button", { name: "Import 4" }).click();
+  expect(await state(page, (f) => f.channels.notes.at(-1))).toContain("not made: A very long comm");
+  expect([await zoneOf(3001), await zoneOf(3003)]).toEqual(["Discone Test", undefined]);
+  expect(await state(page, (f) => f.channels.table.channels.length)).toBe(4);
 });

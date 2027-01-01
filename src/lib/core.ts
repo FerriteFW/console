@@ -318,7 +318,8 @@ export type Move = { from: number; to: number };
 /** `moves`: the channels that only change number (a renumber, insert or move), for the write dialog. */
 export type Plan = { changes: Change[]; begin: number[]; ops: PlanOp[]; problems: Problem[]; positions: number[]; moves: Move[] };
 /** `zones` (HTCommander only): the table's zones with a new one per region the table has none of; `htc` marks it. */
-export type ChirpImport = { channels: Channel[]; notes: string[]; skipped: number; zones?: Zone[]; htc?: boolean };
+/** `comment_zones` (CHIRP): the Comments that name none of the table's zones, as zone names, by channel number. */
+export type ChirpImport = { channels: Channel[]; notes: string[]; skipped: number; zones?: Zone[]; htc?: boolean; comment_zones?: Record<number, string> };
 
 const js = JSON.stringify;
 export const channelChoices = (): Choices => JSON.parse(wasm.channel_choices());

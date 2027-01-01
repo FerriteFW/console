@@ -435,6 +435,12 @@ class Radio {
       await loadCore();
       debugLog("connect: core loaded, opening");
       const t = await open();
+      if (gen !== this.generation) {
+        // Disconnected while it was opening (console#297): let go of, so it can't take a newer connection's place
+        debugLog(`connect: opened ${t.label} too late, closed`);
+        await t.close().catch(() => {});
+        return;
+      }
       debugLog(`connect: opened ${t.label}`);
       this.opened = true;
       this.t = t;

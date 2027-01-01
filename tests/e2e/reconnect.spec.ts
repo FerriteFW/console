@@ -36,3 +36,23 @@ test("reconnect: Stop ends the retrying and leaves Console disconnected", async 
   await expect(page.getByRole("status")).toContainText("Disconnected");
   await expect(page.getByRole("button", { name: "Bridge", exact: true })).toBeVisible();
 });
+
+test("connect: one that opens after Disconnect is closed, and doesn't take the next connection's place (console#297)", async ({ page }) => {
+  await openConsole(page, "live");
+  await page.evaluate(() => {
+    const w = window as any;
+    w.__late = { closed: 0 };
+    const slow = new Promise((ok) => (w.__late.open = ok));
+    void w.ferrite.radio.connectWith(() => slow);
+  });
+  await expect.poll(() => state(page, (f) => f.radio.phase)).toBe("connecting");
+  await state(page, (f) => f.radio.disconnect());
+  await connect(page);
+  await page.evaluate(() => {
+    const l = (window as any).__late;
+    l.open({ kind: "bluetooth", slow: true, label: "Late", onData() {}, onClose() {}, write: async () => {}, close: async () => void l.closed++ });
+  });
+  await expect.poll(() => page.evaluate(() => (window as any).__late.closed)).toBe(1);
+  expect(await state(page, (f) => `${f.radio.phase} ${f.radio.kind === "bluetooth"}`)).toBe("connected false");
+  await expectScreen(page, "Home");
+});

@@ -85,8 +85,15 @@ export async function saveParts(parts: Parts | (() => Promise<Parts>), what = "S
   return saveLine(r, what, listed);
 }
 
-/** Save as…: everything Console holds, as one .ferrite. */
-export const saveCodeplug = () => saveParts(gather(new Date().toISOString()));
+/** Save as…: everything Console holds, as one .ferrite. With a radio connected, the notice names what wasn't read
+ *  from it and so isn't in the file (pager names missed from a save, Dec 28, 2026). */
+export async function saveCodeplug(): Promise<string> {
+  const parts = gather(new Date().toISOString());
+  const notice = await saveParts(parts);
+  const left = PARTS.filter((p) => parts[p] === undefined).map((p) => PART_NAME[p]);
+  if (!left.length || !radio.connectedLink || notice === saveLine({ status: "cancelled" }, "")) return notice;
+  return `${notice} Not in it, not read from the radio yet: ${left.join(", ")}. Back up everything reads and saves them all.`;
+}
 
 /** One of the owner's lists as the radio holds it now, as its part. */
 async function readList(k: ListKey, saved: string, r: Record<string, string>): Promise<string> {
